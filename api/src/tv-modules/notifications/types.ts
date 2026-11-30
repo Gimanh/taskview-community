@@ -137,6 +137,15 @@ export type NotificationEmailJobData = {
     organizationId: number | null;
 };
 
+export type NotificationCreateArgs = {
+    userId: number;
+    taskId: number | null;
+    type: string;
+    title: string;
+    body: string | null;
+    commentId?: number | null;
+};
+
 export type NotificationEmailRecord = {
     title: string;
     body: string | null;

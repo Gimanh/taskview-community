@@ -21,6 +21,8 @@ type FakeSetup = {
     target?: GoalPermissionType[];
     // entries per user id, for every task of the plan
     timeEntries?: Record<number, number>;
+    // comments on the task and its subtasks
+    comments?: number;
 };
 
 const ALL_SOURCE = [GoalPermissions.COMPONENT_CAN_WATCH_CONTENT, GoalPermissions.TASKS_CAN_DELETE];
@@ -43,6 +45,7 @@ function planner(setup: FakeSetup = {}) {
     const repository = {
         fetchContext: async () => (setup.context === undefined ? context() : setup.context),
         fetchSubtaskIds: async () => SUBTASKS,
+        countComments: async () => setup.comments ?? 0,
         countRemovals: async () => REMOVALS,
         countTimeEntries: async (args: TaskMoveTimeEntryCountArgs) =>
             Object.entries(entries)
@@ -82,6 +85,18 @@ describe('TaskMovePlanner', () => {
                 noteFiles: { moveIds: [], copyIds: [], leftIds: [] },
             },
         });
+    });
+
+    it('copies instead of moving a discussion the user may not read', async () => {
+        const decision = await planner({ comments: 3 }).plan(move);
+        expect(decision.ok && decision.plan.mode).toBe('copy');
+    });
+
+    it('moves a task with comments for a user who may read them, and a task without comments for anyone', async () => {
+        const reader = await planner({ comments: 3, source: [...ALL_SOURCE, GoalPermissions.COMMENT_CAN_VIEW] }).plan(move);
+        expect(reader.ok && reader.plan.mode).toBe('move');
+        const none = await planner({ comments: 0 }).plan(move);
+        expect(none.ok && none.plan.mode).toBe('move');
     });
 
     it('copies instead of moving when the user may not delete tasks in the source project', async () => {

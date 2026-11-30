@@ -167,7 +167,15 @@
           />
         </template>
       </div>
-      <br />
+      <TaskComments
+        :key="task.id"
+        :task-id="task.id"
+        :goal-id="task.goalId"
+      />
+      <div
+        class="h-6 shrink-0"
+        aria-hidden="true"
+      />
     </template>
 
     <template v-else>
@@ -201,6 +209,7 @@ import TaskRecurrence from '@/components/features/tasks/parts/TaskRecurrence.vue
 import TaskSourceLink from '@/components/features/tasks/parts/TaskSourceLink.vue'
 import TaskSubtasks from '@/components/features/tasks/parts/TaskSubtasks.vue'
 import TaskFiles from '@/components/features/tasks/parts/TaskFiles.vue'
+import TaskComments from '@/components/features/comments/TaskComments.vue'
 import TaskDependencies from '@/components/features/tasks/parts/TaskDependencies.vue'
 import TaskIdCopy from '@/components/features/tasks/parts/TaskIdCopy.vue'
 import TaskProjectLabel from '@/components/features/tasks/parts/TaskProjectLabel.vue'

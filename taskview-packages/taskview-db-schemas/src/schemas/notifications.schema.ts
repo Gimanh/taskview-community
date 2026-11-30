@@ -2,6 +2,7 @@ import { integer, pgSchema, varchar, boolean, timestamp } from "drizzle-orm/pg-c
 import { TasksSchema } from "./tasks.schema";
 import { UsersSchema } from "./users.schema";
 import { SprintsSchema } from "./sprints.schema";
+import { CommentsSchema } from "./comments.schema";
 
 export const NotificationsSchema = pgSchema('tasks').table('notifications', {
     id: integer().primaryKey().generatedAlwaysAsIdentity(),
@@ -13,6 +14,7 @@ export const NotificationsSchema = pgSchema('tasks').table('notifications', {
     read: boolean().notNull().default(false),
     createdAt: timestamp('created_at').notNull().defaultNow(),
     sprintId: integer('sprint_id').references(() => SprintsSchema.id, { onDelete: 'cascade' }),
+    commentId: integer('comment_id').references(() => CommentsSchema.id, { onDelete: 'cascade' }),
 });
 
 export type NotificationsSchemaTypeForSelect = typeof NotificationsSchema.$inferSelect;

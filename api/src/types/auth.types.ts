@@ -333,6 +333,10 @@ export const GoalPermissions = {
 
     AUTOMATION_CAN_VIEW: 'automation_can_view',
     AUTOMATION_CAN_MANAGE: 'automation_can_manage',
+
+    COMMENT_CAN_VIEW: 'comment_can_view',
+    COMMENT_CAN_ADD: 'comment_can_add',
+    COMMENT_CAN_MANAGE: 'comment_can_manage',
 } as const;
 
 export type PermissionsEntityType =

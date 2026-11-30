@@ -1,0 +1,89 @@
+import TvApiBase from './base';
+import type { AppResponse } from './base.types';
+import type {
+    TvComment,
+    TvCommentCreateArgs,
+    TvCommentListArgs,
+    TvCommentMentionable,
+    TvCommentPage,
+    TvCommentPin,
+    TvCommentPinArgs,
+    TvCommentTaskState,
+    TvCommentTaskStateArgs,
+    TvCommentUpdateArgs,
+    TvCommentsConfig,
+} from './comments.types';
+
+export default class TvCommentsApi extends TvApiBase {
+    protected moduleUrl = '/module/comments';
+
+    public async config() {
+        return this.request(this.$axios.get<AppResponse<TvCommentsConfig>>(`${this.moduleUrl}/config`));
+    }
+
+    public async list(args: TvCommentListArgs) {
+        const params = new URLSearchParams();
+        if (args.beforeId) params.set('beforeId', String(args.beforeId));
+        if (args.afterId) params.set('afterId', String(args.afterId));
+        if (args.aroundId) params.set('aroundId', String(args.aroundId));
+        if (args.limit) params.set('limit', String(args.limit));
+        const query = params.toString();
+        return this.request(
+            this.$axios.get<AppResponse<TvCommentPage>>(`${this.moduleUrl}/task/${args.taskId}${query ? `?${query}` : ''}`)
+        );
+    }
+
+    public async getById(commentId: number) {
+        return this.request(this.$axios.get<AppResponse<TvComment>>(`${this.moduleUrl}/${commentId}`));
+    }
+
+    public async create(args: TvCommentCreateArgs) {
+        return this.request(
+            this.$axios.post<AppResponse<TvComment>>(`${this.moduleUrl}/task/${args.taskId}`, {
+                body: args.body,
+                parentId: args.parentId ?? null,
+                fileIds: args.fileIds ?? [],
+            })
+        );
+    }
+
+    public async update(args: TvCommentUpdateArgs) {
+        return this.request(
+            this.$axios.patch<AppResponse<TvComment>>(`${this.moduleUrl}/${args.commentId}`, {
+                body: args.body,
+                ...(args.fileIds ? { fileIds: args.fileIds } : {}),
+            })
+        );
+    }
+
+    public async remove(commentId: number) {
+        return this.request(this.$axios.delete<AppResponse<null>>(`${this.moduleUrl}/${commentId}`));
+    }
+
+    public async pinned(taskId: number) {
+        return this.request(this.$axios.get<AppResponse<TvComment[]>>(`${this.moduleUrl}/task/${taskId}/pinned`));
+    }
+
+    public async setPinned(args: TvCommentPinArgs) {
+        return this.request(
+            this.$axios.put<AppResponse<TvCommentPin>>(`${this.moduleUrl}/${args.commentId}/pin`, { pinned: args.pinned })
+        );
+    }
+
+    public async taskState(taskId: number) {
+        return this.request(this.$axios.get<AppResponse<TvCommentTaskState>>(`${this.moduleUrl}/task/${taskId}/state`));
+    }
+
+    public async setTaskState(args: TvCommentTaskStateArgs) {
+        return this.request(
+            this.$axios.put<AppResponse<TvCommentTaskState>>(`${this.moduleUrl}/task/${args.taskId}/state`, {
+                ...(args.read ? { read: true } : {}),
+                ...(args.following !== undefined ? { following: args.following } : {}),
+            })
+        );
+    }
+
+    public async mentionable(taskId: number) {
+        return this.request(this.$axios.get<AppResponse<TvCommentMentionable[]>>(`${this.moduleUrl}/task/${taskId}/mentionable`));
+    }
+}

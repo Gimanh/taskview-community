@@ -15,6 +15,7 @@ import { validateWebhooksEnvOnStartup } from './tv-modules/webhooks/webhooks.uti
 import { validateSsoEnvOnStartup } from './tv-modules/sso/sso.utils';
 import { validateImportEnvOnStartup } from './tv-modules/import/import.utils';
 import { FileStorageFactory } from './tv-modules/files/storage/FileStorageFactory';
+import { CommentsConfig } from './tv-modules/comments/CommentsConfig';
 import cookieParser from 'cookie-parser';
 import { registerAllEventHandlers, startAllWorkers } from './core/all-events';
 import { ScimBodyErrorHandler } from './tv-modules/scim/middlewares/ScimBodyErrorHandler';
@@ -34,6 +35,7 @@ export default class App {
         validateSsoEnvOnStartup();
         validateImportEnvOnStartup();
         FileStorageFactory.validateOnStartup();
+        CommentsConfig.validateOnStartup();
 
         this.app = express();
         this.port = port;

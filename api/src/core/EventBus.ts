@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { FileEvents, type FileEventPayload } from '../tv-modules/files/types';
+import { CommentEvents, type CommentDeletedPayload, type CommentPinnedPayload, type CommentWrittenPayload } from '../tv-modules/comments/types';
 import type { RecurrenceRulesSchemaTypeForSelect, SprintsSchemaTypeForSelect, TasksSchemaTypeForSelect } from 'taskview-db-schemas';
 import type { TimeEntryWithUser } from '../tv-modules/time-tracking/types';
 import type { InviteEmailLocale } from '../tv-modules/collaboration/collaboration.server.types';
@@ -54,6 +55,10 @@ export interface AppEvents {
     [FileEvents.Deleted]: FileEventPayload;
     [FileEvents.Attached]: FileEventPayload;
     [FileEvents.Detached]: FileEventPayload;
+    [CommentEvents.Created]: CommentWrittenPayload;
+    [CommentEvents.Updated]: CommentWrittenPayload;
+    [CommentEvents.Deleted]: CommentDeletedPayload;
+    [CommentEvents.Pinned]: CommentPinnedPayload;
 }
 
 type EventName = keyof AppEvents;

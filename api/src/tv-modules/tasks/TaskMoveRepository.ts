@@ -1,5 +1,7 @@
 import { and, count, countDistinct, eq, inArray, isNotNull, isNull, ilike, min, not, notInArray, or, sum, type SQL } from 'drizzle-orm';
 import {
+    CommentFilesSchema,
+    CommentsSchema,
     FileToTaskSchema,
     FilesSchema,
     GoalsSchema,
@@ -21,6 +23,7 @@ import type {
     TaskCopyExecuteArgs,
     TaskCopyResult,
     TaskMoveAttachCopiesArgs,
+    TaskMoveCommentFilesArgs,
     TaskMoveContext,
     TaskMoveContextArgs,
     TaskMoveCountArgs,
@@ -28,6 +31,7 @@ import type {
     TaskMoveFileCopies,
     TaskMoveFileCopy,
     TaskMoveRemovals,
+    TaskMoveRepointCommentFilesArgs,
     TaskMoveTimeEntryCountArgs,
     TaskNote,
     TaskNoteFile,
@@ -109,6 +113,26 @@ export class TaskMoveRepository {
         return this.db.dbDrizzle.select({ id: TasksSchema.id, note: TasksSchema.note }).from(TasksSchema).where(inArray(TasksSchema.id, taskIds));
     }
 
+    async countComments(taskIds: number[]): Promise<number> {
+        if (taskIds.length === 0) return 0;
+        // A deleted comment is an empty row: there is nothing in it to carry away
+        const [row] = await this.db.dbDrizzle
+            .select({ value: count() })
+            .from(CommentsSchema)
+            .where(and(inArray(CommentsSchema.taskId, taskIds), isNull(CommentsSchema.deletedAt)));
+        return Number(row?.value ?? 0);
+    }
+
+    async fetchCommentFileIds(taskIds: number[]): Promise<string[]> {
+        if (taskIds.length === 0) return [];
+        const rows = await this.db.dbDrizzle
+            .selectDistinct({ fileId: CommentFilesSchema.fileId })
+            .from(CommentFilesSchema)
+            .innerJoin(CommentsSchema, eq(CommentsSchema.id, CommentFilesSchema.commentId))
+            .where(inArray(CommentsSchema.taskId, taskIds));
+        return rows.map((row) => row.fileId);
+    }
+
     async fetchFilesInGoal(args: TaskNoteFilesInGoalArgs): Promise<TaskNoteFile[]> {
         if (args.fileIds.length === 0) return [];
         return this.db.dbDrizzle
@@ -118,7 +142,7 @@ export class TaskMoveRepository {
             .orderBy(FilesSchema.createdAt, FilesSchema.id);
     }
 
-    // Files that tasks staying in the source project also use: attached to them or shown in their notes
+    // Files that tasks staying in the source project also use: attached to them, shown in their notes or attached to their comments
     async findSharedFileIds(args: TaskNoteSharedFilesArgs): Promise<Set<string>> {
         const shared = new Set<string>();
         if (args.fileIds.length === 0) return shared;
@@ -128,6 +152,13 @@ export class TaskMoveRepository {
             .from(FileToTaskSchema)
             .where(and(inArray(FileToTaskSchema.fileId, args.fileIds), notInArray(FileToTaskSchema.taskId, args.taskIds)));
         for (const link of links) shared.add(link.fileId);
+
+        const commentLinks = await this.db.dbDrizzle
+            .select({ fileId: CommentFilesSchema.fileId })
+            .from(CommentFilesSchema)
+            .innerJoin(CommentsSchema, eq(CommentsSchema.id, CommentFilesSchema.commentId))
+            .where(and(inArray(CommentFilesSchema.fileId, args.fileIds), notInArray(CommentsSchema.taskId, args.taskIds)));
+        for (const link of commentLinks) shared.add(link.fileId);
 
         const notes = await this.db.dbDrizzle
             .select({ note: TasksSchema.note })
@@ -216,7 +247,8 @@ export class TaskMoveRepository {
                 .set({ goalId: plan.targetGoalId })
                 .where(and(inArray(GraphRelationsSchema.fromTaskId, ids), inArray(GraphRelationsSchema.toTaskId, ids)));
 
-            await this.attachFileCopies(tx, { fileCopies: args.fileCopies, taskIds: ids });
+            await this.attachFileCopies(tx, { fileCopies: args.fileCopies, taskIds: ids, withComments: true });
+            await this.detachLeftCommentFiles(tx, { taskIds: ids, targetGoalId: plan.targetGoalId });
 
             const [root] = await tx.select().from(TasksSchema).where(eq(TasksSchema.id, plan.rootTaskId));
             return root ?? null;
@@ -277,7 +309,7 @@ export class TaskMoveRepository {
             }
 
             const createdIds = created.map((task) => task.id);
-            const rewritten = await this.attachFileCopies(tx, { fileCopies: args.fileCopies, taskIds: createdIds });
+            const rewritten = await this.attachFileCopies(tx, { fileCopies: args.fileCopies, taskIds: createdIds, withComments: false });
             const tasks = rewritten ? await this.reload(tx, createdIds) : created;
 
             return { rootTaskId: newIds.get(plan.rootTaskId) as number, tasks };
@@ -298,6 +330,14 @@ export class TaskMoveRepository {
             .delete(FileToTaskSchema)
             .where(and(inArray(FileToTaskSchema.fileId, plan.noteFiles.moveIds), notInArray(FileToTaskSchema.taskId, plan.taskIds)));
         await tx
+            .delete(CommentFilesSchema)
+            .where(
+                and(
+                    inArray(CommentFilesSchema.fileId, plan.noteFiles.moveIds),
+                    notInArray(CommentFilesSchema.commentId, this.commentIdsOfTasks(tx, plan.taskIds))
+                )
+            );
+        await tx
             .update(FilesSchema)
             .set({ goalId: plan.targetGoalId, editedAt: new Date() })
             .where(and(inArray(FilesSchema.id, plan.noteFiles.moveIds), eq(FilesSchema.goalId, plan.sourceGoalId)));
@@ -310,6 +350,7 @@ export class TaskMoveRepository {
         await tx.insert(FilesSchema).values(copies.map((copy) => copy.row));
 
         const replacements = new Map(copies.map((copy) => [copy.sourceId, copy.row.id as string]));
+        if (args.withComments) await this.repointCommentFiles(tx, { taskIds: args.taskIds, replacements });
         const tasks = await tx.select({ id: TasksSchema.id, note: TasksSchema.note }).from(TasksSchema).where(inArray(TasksSchema.id, args.taskIds));
         let changed = false;
         for (const task of tasks) {
@@ -331,6 +372,36 @@ export class TaskMoveRepository {
             changed = true;
         }
         return changed;
+    }
+
+    private async repointCommentFiles(tx: Transaction, args: TaskMoveRepointCommentFilesArgs): Promise<void> {
+        const comments = this.commentIdsOfTasks(tx, args.taskIds);
+        for (const [sourceId, copyId] of args.replacements) {
+            await tx
+                .update(CommentFilesSchema)
+                .set({ fileId: copyId })
+                .where(and(eq(CommentFilesSchema.fileId, sourceId), inArray(CommentFilesSchema.commentId, comments)));
+        }
+    }
+
+    // An attachment that could be neither moved nor copied stays in the source project, where the moved comment cannot show it
+    private async detachLeftCommentFiles(tx: Transaction, args: TaskMoveCommentFilesArgs): Promise<void> {
+        const foreignFiles = tx
+            .select({ id: FilesSchema.id })
+            .from(FilesSchema)
+            .where(not(eq(FilesSchema.goalId, args.targetGoalId)));
+        await tx
+            .delete(CommentFilesSchema)
+            .where(
+                and(
+                    inArray(CommentFilesSchema.commentId, this.commentIdsOfTasks(tx, args.taskIds)),
+                    inArray(CommentFilesSchema.fileId, foreignFiles)
+                )
+            );
+    }
+
+    private commentIdsOfTasks(tx: Transaction, taskIds: number[]) {
+        return tx.select({ id: CommentsSchema.id }).from(CommentsSchema).where(inArray(CommentsSchema.taskId, taskIds));
     }
 
     private async copiesWithinQuota(tx: Transaction, fileCopies: TaskMoveFileCopies): Promise<TaskMoveFileCopy[]> {

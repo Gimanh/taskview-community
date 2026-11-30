@@ -169,6 +169,7 @@ async function handleNotificationClick(notification: Notification) {
         listId: notification.goalListId ?? ALL_TASKS_LIST_ID,
         taskId: notification.taskId,
       },
+      query: notification.commentId ? { comment: String(notification.commentId) } : undefined,
     })
   }
 }

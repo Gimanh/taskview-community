@@ -23,6 +23,7 @@ export interface Notification {
     createdAt: string;
     goalId: number | null;
     goalListId: number | null;
+    commentId: number | null;
 }
 
 export type NotificationResponseFetch = {

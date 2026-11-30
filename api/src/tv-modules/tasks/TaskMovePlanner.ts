@@ -40,10 +40,13 @@ export class TaskMovePlanner {
         const destination = await this.checkerForGoal(target.id);
         if (!destination.hasPermissions(GoalPermissions.COMPONENT_CAN_ADD_TASKS)) return { ok: false, reason: 'no_target_permission' };
 
-        // Without the right to delete tasks in the source project the original stays and a copy is created
-        const mode = source.hasPermissions(GoalPermissions.TASKS_CAN_DELETE) ? 'move' : 'copy';
-
         const subtaskIds = await this.repository.fetchSubtaskIds(task.id);
+        // Without the right to delete tasks in the source project the original stays and a copy is created.
+        // The same goes for a discussion the user may not read: a move would take it along, a copy leaves it where it is
+        const hiddenComments =
+            !source.hasPermissions(GoalPermissions.COMMENT_CAN_VIEW) && (await this.repository.countComments([task.id, ...subtaskIds])) > 0;
+        const mode = source.hasPermissions(GoalPermissions.TASKS_CAN_DELETE) && !hiddenComments ? 'move' : 'copy';
+
         const withSubtasks = destination.hasPermissions(GoalPermissions.TASKS_CAN_ADD_SUBTASKS);
         const taskIds = [task.id, ...(withSubtasks ? subtaskIds : [])];
         const leftBehindSubtaskIds = withSubtasks ? [] : subtaskIds;
