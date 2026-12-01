@@ -138,7 +138,7 @@ export class CommentsRepository {
 
             const [row] = await tx
                 .insert(CommentsSchema)
-                .values({ taskId: args.taskId, authorId: args.authorId, parentId: args.parentId, body: args.body })
+                .values({ taskId: args.taskId, authorId: args.authorId, parentId: args.parentId, body: args.body, bodyText: args.bodyText })
                 .returning();
             if (args.mentionedUserIds.length > 0) {
                 await tx.insert(CommentMentionsSchema).values(args.mentionedUserIds.map((userId) => ({ commentId: row.id, userId })));
@@ -157,7 +157,7 @@ export class CommentsRepository {
 
             const [row] = await tx
                 .update(CommentsSchema)
-                .set({ body: args.body, editedAt: new Date() })
+                .set({ body: args.body, bodyText: args.bodyText, editedAt: new Date() })
                 .where(eq(CommentsSchema.id, args.commentId))
                 .returning();
 
@@ -187,7 +187,7 @@ export class CommentsRepository {
             const [locked] = await tx.select().from(CommentsSchema).where(eq(CommentsSchema.id, commentId)).for('update');
             if (!locked || locked.deletedAt !== null) return false;
 
-            await tx.update(CommentsSchema).set({ body: '', deletedAt: new Date(), pinnedAt: null, pinnedBy: null, decidedAt: null, decidedBy: null }).where(eq(CommentsSchema.id, commentId));
+            await tx.update(CommentsSchema).set({ body: '', bodyText: '', deletedAt: new Date(), pinnedAt: null, pinnedBy: null, decidedAt: null, decidedBy: null }).where(eq(CommentsSchema.id, commentId));
             await tx.delete(CommentMentionsSchema).where(eq(CommentMentionsSchema.commentId, commentId));
             await tx.delete(CommentFilesSchema).where(eq(CommentFilesSchema.commentId, commentId));
             await tx.delete(NotificationsSchema).where(eq(NotificationsSchema.commentId, commentId));

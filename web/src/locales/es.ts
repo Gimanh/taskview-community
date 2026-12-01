@@ -197,6 +197,9 @@ export default {
   },
   admin: {
     search: 'Buscar tareas...',
+    searchIncludeCompleted: 'Incluir completadas',
+    searchCompleted: 'Completada',
+    searchMoreDecisions: 'Más decisiones: {count}',
   },
   motivationToday: [
     '¡Gran día para la productividad!',

@@ -203,6 +203,7 @@ export type CommentSanitizeArgs = {
 export type CommentSanitized = {
     html: string;
     htmlLength: number;
+    text: string;
     textLength: number;
     mentionedUserIds: number[];
 };
@@ -212,6 +213,7 @@ export type CommentInsertArgs = {
     authorId: number;
     parentId: number | null;
     body: string;
+    bodyText: string;
     mentionedUserIds: number[];
     fileIds: string[];
     // Comments the author may post per minute; 0 turns the limit off
@@ -225,6 +227,7 @@ export type CommentInsertResult =
 export type CommentUpdateRowArgs = {
     commentId: number;
     body: string;
+    bodyText: string;
     mentionedUserIds: number[];
     fileIds: string[] | null;
 };

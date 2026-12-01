@@ -197,6 +197,9 @@ export default {
   },
   admin: {
     search: 'Aufgaben suchen...',
+    searchIncludeCompleted: 'Auch erledigte',
+    searchCompleted: 'Erledigt',
+    searchMoreDecisions: 'Weitere Entscheidungen: {count}',
   },
   motivationToday: [
     'Ein toller Tag für Produktivität!',

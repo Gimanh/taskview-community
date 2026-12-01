@@ -210,6 +210,9 @@ export default {
   },
   admin: {
     search: 'Pesquisar tarefas...',
+    searchIncludeCompleted: 'Incluir concluídas',
+    searchCompleted: 'Concluída',
+    searchMoreDecisions: 'Mais decisões: {count}',
   },
   motivationToday: [
     'Ótimo dia para produtividade!',

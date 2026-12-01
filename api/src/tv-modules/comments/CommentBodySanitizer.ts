@@ -10,6 +10,7 @@ export class CommentBodySanitizer {
     private static readonly PARAGRAPH_OPEN = '<p>';
     private static readonly PARAGRAPH_CLOSE = '</p>';
     private static readonly LINE_BREAK = '<br />';
+    private static readonly BLOCK_END = /<\/(?:p|li|blockquote|pre)>|<br \/>/g;
     private static readonly MENTION = /(<span data-type="mention" data-id="\d+" data-label="[^"]*" class="mention">)([^<]*)(?!<\/span>)<[\s\S]*?<\/span>/g;
 
     static sanitize(args: CommentSanitizeArgs): CommentSanitized {
@@ -55,7 +56,13 @@ export class CommentBodySanitizer {
         });
         const html = CommentBodySanitizer.withoutTrailingBlank(cleaned);
 
-        return { html, htmlLength: html.length, textLength: CommentBodySanitizer.textLength(html), mentionedUserIds: [...mentioned] };
+        return {
+            html,
+            htmlLength: html.length,
+            text: CommentBodySanitizer.searchableText(html),
+            textLength: CommentBodySanitizer.plainText(html).trim().length,
+            mentionedUserIds: [...mentioned],
+        };
     }
 
     private static withoutTrailingBlank(html: string): string {
@@ -73,8 +80,13 @@ export class CommentBodySanitizer {
         return result.trim();
     }
 
-    private static textLength(html: string): number {
+    private static searchableText(html: string): string {
+        const spaced = html.replace(CommentBodySanitizer.BLOCK_END, '$& ');
+        return CommentBodySanitizer.plainText(spaced).replace(/\s+/g, ' ').trim();
+    }
+
+    private static plainText(html: string): string {
         const text = sanitizeHtml(html, { allowedTags: [], allowedAttributes: {} });
-        return text.replace(/&(amp|lt|gt|quot);/g, (entity) => CommentBodySanitizer.ENTITIES[entity]).trim().length;
+        return text.replace(/&(amp|lt|gt|quot);/g, (entity) => CommentBodySanitizer.ENTITIES[entity]);
     }
 }

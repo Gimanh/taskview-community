@@ -162,6 +162,7 @@ export class CommentsManager {
             authorId: this.userId,
             parentId: args.parentId,
             body: sanitized.html,
+            bodyText: sanitized.text,
             mentionedUserIds: sanitized.mentionedUserIds,
             fileIds,
             rateLimitPerMinute: CommentsConfig.fromEnv().rateLimitPerMinute,
@@ -212,6 +213,7 @@ export class CommentsManager {
         const updated = await this.repository.update({
             commentId: current.id,
             body: sanitized.html,
+            bodyText: sanitized.text,
             mentionedUserIds: sanitized.mentionedUserIds,
             fileIds,
         });

@@ -11,6 +11,7 @@ export const CommentsSchema = commentsSchema.table('comments', {
     authorId: integer('author_id').references(() => UsersSchema.id, { onDelete: 'set null' }),
     parentId: integer('parent_id').references((): AnyPgColumn => CommentsSchema.id, { onDelete: 'cascade' }),
     body: text().notNull(),
+    bodyText: text('body_text').notNull().default(''),
     createdAt: timestamp('created_at').notNull().defaultNow(),
     editedAt: timestamp('edited_at'),
     deletedAt: timestamp('deleted_at'),

@@ -211,6 +211,9 @@ export default {
   },
   admin: {
     search: 'Search tasks...',
+    searchIncludeCompleted: 'Include completed',
+    searchCompleted: 'Completed',
+    searchMoreDecisions: 'More decisions: {count}',
   },
   motivationToday: [
     'Great day for productivity!',

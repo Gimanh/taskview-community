@@ -7,6 +7,14 @@ import type { TaskForClientNew } from '../tasks/tasks.server.types';
 import { StartDashboardBuilder } from './StartDashboardBuilder';
 import { StartDashboardTaskPicker } from './StartDashboardTaskPicker';
 import { StartRepository } from './StartRepository';
+import {
+    SEARCH_TASK_DECISIONS_SHOWN,
+    SEARCH_TASK_DECISION_TEXT_LENGTH,
+    SEARCH_TASK_LIMIT,
+    type AttachSearchDecisionsArgs,
+    type SearchTaskDecisionRow,
+    type SearchTaskInAllProjectsArgs,
+} from './start.types';
 import type {
     FetchCalendarTasksArgs,
     FetchDashboardArgs,
@@ -60,13 +68,45 @@ export class StartManager {
         };
     }
 
-    async searchTaskInAllProjects(description?: string, organizationId?: number) {
+    async searchTaskInAllProjects(args: SearchTaskInAllProjectsArgs) {
+        const description = args.description?.trim();
         if (!description) return [];
 
-        const access = await this.fetchGoalAccess(organizationId);
+        const access = await this.fetchGoalAccess(args.organizationId);
         const goalIds = access.goalIdsWith(GoalPermissions.COMPONENT_CAN_WATCH_CONTENT);
-        const tasks = await this.repository.searchTask({ description, goalsIds: goalIds });
+        const commentGoalIds = new Set(access.goalIdsWith(GoalPermissions.COMMENT_CAN_VIEW));
+        const decisionGoalIds = goalIds.filter((id) => commentGoalIds.has(id));
+        const tasks = await this.repository.searchTask({
+            description,
+            goalsIds: goalIds,
+            decisionGoalIds,
+            includeCompleted: args.includeCompleted,
+            limit: SEARCH_TASK_LIMIT,
+        });
+        await this.attachSearchDecisions({ tasks, decisionGoalIds, description });
         return this.applyTaskVisibility({ tasks, access });
+    }
+
+    private async attachSearchDecisions(args: AttachSearchDecisionsArgs): Promise<void> {
+        const allowed = new Set(args.decisionGoalIds);
+        const byId = new Map(args.tasks.filter((task) => allowed.has(task.goalId)).map((task) => [task.id, task]));
+        const rows = await this.repository.fetchTaskDecisions([...byId.keys()]);
+        const needle = args.description.toLowerCase();
+
+        const grouped = new Map<number, SearchTaskDecisionRow[]>();
+        for (const row of rows) grouped.set(row.taskId, [...(grouped.get(row.taskId) ?? []), row]);
+
+        for (const [taskId, decisions] of grouped) {
+            const task = byId.get(taskId);
+            if (!task) continue;
+            const matching = decisions.filter((decision) => decision.text.toLowerCase().includes(needle));
+            const rest = decisions.filter((decision) => !matching.includes(decision));
+            task.decisionsTotal = decisions.length;
+            task.decisions = [...matching, ...rest].slice(0, SEARCH_TASK_DECISIONS_SHOWN).map((decision) => ({
+                commentId: decision.commentId,
+                text: decision.text.slice(0, SEARCH_TASK_DECISION_TEXT_LENGTH),
+            }));
+        }
     }
 
     async fetchCalendarTasks(args: FetchCalendarTasksArgs): Promise<TaskForClientNew[]> {

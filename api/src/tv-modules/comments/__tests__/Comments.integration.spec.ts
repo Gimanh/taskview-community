@@ -1051,6 +1051,114 @@ describe('Comments module', () => {
         });
     });
 
+    describe('task search by decisions', () => {
+        type Found = { id: number; complete: boolean; decisions: { commentId: number; text: string }[]; decisionsTotal: number };
+        const decide = (commentId: number, decided: boolean) => api.put(`/module/comments/${commentId}/decision`, { decided }, owner);
+        const search = async (description: string, extra: { completed?: boolean; auth?: Auth } = {}) => {
+            const response = await api.get<Wrapped<Found[]>>('/module/about/search-task', {
+                ...(extra.auth ?? owner),
+                params: { description, ...(extra.completed === undefined ? {} : { includeCompleted: extra.completed ? '1' : '0' }) },
+            });
+            expect(response.status).toBe(200);
+            return response.data.response;
+        };
+        const word = (label: string) => `${label}${RUN}${++memberSeq}`;
+
+        it('returns completed tasks only when asked, after the open ones', async () => {
+            const marker = word('closed');
+            const done = await createTask(`${marker} done`);
+            const open = await createTask(`${marker} open`);
+            expect((await api.patch('/module/tasks', { id: done, complete: true }, owner)).status).toBe(200);
+
+            expect((await search(marker)).map((task) => task.id)).toEqual([open]);
+            expect((await search(marker, { completed: false })).map((task) => task.id)).toEqual([open]);
+            const all = await search(marker, { completed: true });
+            expect(all.map((task) => task.id)).toEqual([open, done]);
+            expect(all[1].complete).toBe(true);
+            expect((await api.get('/module/about/search-task', { ...owner, params: { description: marker, includeCompleted: 'yes' } })).status).toBe(400);
+        });
+
+        it('finds a task by the text of its decision and returns the decisions with it', async () => {
+            const marker = word('verdict');
+            const taskId = await createTask('search by decision');
+            const plain = (await post(taskId, `<p>plain ${marker}</p>`)).data.response;
+            expect(await search(marker, { completed: true })).toEqual([]);
+
+            await decide(plain.id, true);
+            const [found] = await search(marker.toUpperCase(), { completed: true });
+            expect(found.id).toBe(taskId);
+            expect(found.decisions).toEqual([{ commentId: plain.id, text: `plain ${marker}` }]);
+            expect(found.decisionsTotal).toBe(1);
+
+            expect((await api.patch('/module/tasks', { id: taskId, complete: true }, owner)).status).toBe(200);
+            expect(await search(marker, { completed: false })).toEqual([]);
+            expect((await search(marker, { completed: true })).map((task) => task.id)).toEqual([taskId]);
+
+            await decide(plain.id, false);
+            expect(await search(marker, { completed: true })).toEqual([]);
+        });
+
+        it('searches the text without markup and follows edits and deletion', async () => {
+            const marker = word('markup');
+            const taskId = await createTask('search markup');
+            const comment = (await post(taskId, `<p>one <strong>${marker}</strong></p><p>two &amp; three</p>`)).data.response;
+            await decide(comment.id, true);
+
+            const [found] = await search(marker);
+            expect(found.decisions[0].text).toBe(`one ${marker} two & three`);
+            expect((await search('strong')).some((task) => task.id === taskId)).toBe(false);
+
+            const renamed = word('renamed');
+            expect((await api.patch(`/module/comments/${comment.id}`, { body: `<p>${renamed}</p>` }, owner)).status).toBe(200);
+            expect(await search(marker)).toEqual([]);
+            expect((await search(renamed)).map((task) => task.id)).toEqual([taskId]);
+
+            expect((await api.delete(`/module/comments/${comment.id}`, owner)).status).toBe(200);
+            expect(await search(renamed)).toEqual([]);
+        });
+
+        it('treats % and _ in the query as plain characters', async () => {
+            const marker = word('wild');
+            const taskId = await createTask(`${marker} 100% sure`);
+            await createTask(`${marker} 100 percent`);
+            expect((await search(`${marker} 100%`)).map((task) => task.id)).toEqual([taskId]);
+            expect(await search(`${marker}_100`)).toEqual([]);
+        });
+
+        it('shows three decisions at most, the matching one first, and the total', async () => {
+            const marker = word('many');
+            const taskId = await createTask('search many decisions');
+            const target = (await post(taskId, `<p>${marker}</p>`)).data.response;
+            await decide(target.id, true);
+            for (const text of ['a', 'b', 'c']) await decide((await post(taskId, `<p>${text}</p>`)).data.response.id, true);
+
+            const [found] = await search(marker);
+            expect(found.decisionsTotal).toBe(4);
+            expect(found.decisions).toHaveLength(3);
+            expect(found.decisions[0]).toEqual({ commentId: target.id, text: marker });
+        });
+
+        it('keeps decisions away from a member and a token without comment_can_view', async () => {
+            const marker = word('hidden');
+            const taskId = await createTask(`${marker} title`);
+            const secret = word('secret');
+            await decide((await post(taskId, `<p>${secret}</p>`)).data.response.id, true);
+
+            const blind = await addMember('blind', [COMPONENT_CAN_WATCH_CONTENT]);
+            expect(await search(secret, { auth: blind.auth })).toEqual([]);
+            const [byTitle] = await search(marker, { auth: blind.auth });
+            expect(byTitle).toMatchObject({ id: taskId, decisions: [], decisionsTotal: 0 });
+
+            const reader = await addMember('reader', READER);
+            expect((await search(secret, { auth: reader.auth })).map((task) => task.id)).toEqual([taskId]);
+
+            const token = await issueToken([COMPONENT_CAN_WATCH_CONTENT], [goalId]);
+            expect(await search(secret, { auth: token })).toEqual([]);
+            const [tokenByTitle] = await search(marker, { auth: token });
+            expect(tokenByTitle).toMatchObject({ id: taskId, decisions: [], decisionsTotal: 0 });
+        });
+    });
+
     describe('task lifecycle', () => {
         it('deletes the comments together with the task', async () => {
             const reader = await addMember('lifecycle', READER);

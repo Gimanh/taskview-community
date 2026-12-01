@@ -211,6 +211,9 @@ export default {
   },
   admin: {
     search: 'Поиск задач...',
+    searchIncludeCompleted: 'Включая завершённые',
+    searchCompleted: 'Завершена',
+    searchMoreDecisions: 'Ещё решений: {count}',
   },
   motivationToday: [
     'Отличный день для продуктивности!',
