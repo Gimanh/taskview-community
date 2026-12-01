@@ -241,6 +241,7 @@ async function onSave(data: ProjectSaveData) {
     description: data.description,
     estimateUnit: data.estimateUnit,
     color: data.color,
+    deadline: data.deadline,
   })
 }
 

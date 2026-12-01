@@ -13,6 +13,7 @@
           <TvCollapseSidebarDesktop />
         </template>
         <template #right>
+          <ProjectDeadlineBadge :deadline="project?.deadline" />
           <UButton
             :to="{ name: 'user', params: { projectId, listId: ALL_TASKS_LIST_ID } }"
             :label="t('projectDashboard.openTasks')"
@@ -39,6 +40,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ALL_TASKS_LIST_ID } from 'taskview-api'
 import ProjectDashboard from '@/components/features/project-dashboard/ProjectDashboard.vue'
+import ProjectDeadlineBadge from '@/components/features/projects/parts/ProjectDeadlineBadge.vue'
 import TvCollapseSidebarDesktop from '@/components/features/base/TvCollapseSidebarDesktop.vue'
 import TvTaskDetailOverlay from '@/components/features/tasks/TvTaskDetailOverlay.vue'
 import { useAppRouteInfo } from '@/composables/useAppRouteInfo'
@@ -51,7 +53,8 @@ const { navbarToggle, navbarAttrs } = useCurrentProjectColor()
 const { t } = useI18n()
 const { projectId } = useAppRouteInfo()
 const goalsStore = useGoalsStore()
-const projectName = computed(() => goalsStore.goalMap.get(projectId.value)?.name ?? '')
+const project = computed(() => goalsStore.goalMap.get(projectId.value))
+const projectName = computed(() => project.value?.name ?? '')
 
 useProjectDataLoader(projectId)
 </script>

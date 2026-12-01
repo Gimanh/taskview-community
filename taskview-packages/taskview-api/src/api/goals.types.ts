@@ -45,13 +45,15 @@ export type GoalItem = {
     organizationId: number | null;
     estimateUnit: 'hours' | 'points';
     isInbox: boolean;
+    /** The day the project is due, YYYY-MM-DD; null when it has no deadline */
+    deadline: string | null;
 };
 
-export type GoalArgItemAdd = Pick<GoalItem, 'name'> & Partial<Pick<GoalItem, 'description' | 'color' | 'organizationId'>>;
+export type GoalArgItemAdd = Pick<GoalItem, 'name'> & Partial<Pick<GoalItem, 'description' | 'color' | 'organizationId' | 'deadline'>>;
 
 export type GoalResponseAdd = GoalItem | null;
 
-export type GoalArgItemUpdate = Pick<GoalItem, 'id'> & Partial<Pick<GoalItem, 'name' | 'description' | 'color' | 'archive' | 'estimateUnit'>>;
+export type GoalArgItemUpdate = Pick<GoalItem, 'id'> & Partial<Pick<GoalItem, 'name' | 'description' | 'color' | 'archive' | 'estimateUnit' | 'deadline'>>;
 
 export type GoalResponseUpdate = GoalItem | null;
 

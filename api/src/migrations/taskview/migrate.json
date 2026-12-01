@@ -980,5 +980,16 @@
             "New column tv_comments.comments.body_text: the text of a comment without markup, filled on every create and edit and used by the task search to find tasks by their decisions. Existing comments are filled by the migration.",
             "all-triggers.sql: re-applies all triggers idempotently and updates tasks.add_roles_and_permissions() so that in NEW projects the editor role gets all three comment permissions and the executor role gets comment_can_view and comment_can_add."
         ]
+    },
+    "1.79.0": {
+        "version": "1.79.0",
+        "name": "Project deadline",
+        "releaseDate": "20261202",
+        "scripts": [
+            "/1.79.0/0.alter-goals-deadline.sql"
+        ],
+        "description": [
+            "New column tasks.goals.deadline: the day a project is due, without time. NULL means the project has no deadline. It is informational and does not restrict task dates."
+        ]
     }
 }
