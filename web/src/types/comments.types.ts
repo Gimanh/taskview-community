@@ -27,6 +27,7 @@ export type CommentsStoreState = {
   taskStates: Record<number, TvCommentTaskState>
   mentionable: Record<number, TvCommentMentionable[]>
   pinned: Record<number, TvComment[]>
+  decisions: Record<number, TvComment[]>
 }
 
 export type CommentsRemoteChangeArgs = {
@@ -42,9 +43,28 @@ export type CommentsRemoveArgs = {
   parentId: number | null
 }
 
-export type CommentsSetPinnedArgs = {
+export type CommentMark = 'pinned' | 'decision'
+
+export type CommentMarkView = {
+  icon: string
+  offIcon: string
+  titleKey: string
+  markKey: string
+  unmarkKey: string
+  limitErrorKey: string
+  failedErrorKey: string
+  testId: string
+}
+
+export type CommentsFetchMarkedArgs = {
+  taskId: number
+  mark: CommentMark
+}
+
+export type CommentsSetMarkArgs = {
   comment: TvComment
-  pinned: boolean
+  mark: CommentMark
+  marked: boolean
 }
 
 export type CommentMenuTarget = {
@@ -55,6 +75,7 @@ export type CommentMenuTarget = {
 export type CommentMenuActions = {
   edit: boolean
   pin: boolean
+  decide: boolean
   createTask: boolean
   remove: boolean
 }

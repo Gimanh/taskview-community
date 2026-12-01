@@ -127,6 +127,23 @@ describe('Task comments', () => {
     await owner.comments.remove(root.id)
   })
 
+  it('marks a comment as a decision for everyone, apart from pinning, and unmarks it', async () => {
+    const root = await owner.comments.create({ taskId, body: '<p>we ship on Friday</p>' })
+    expect(root.decidedAt).toBeNull()
+
+    const decision = await member.comments.setDecision({ commentId: root.id, decided: true })
+    expect(decision).toMatchObject({ commentId: root.id })
+    expect(decision.decidedAt).not.toBeNull()
+
+    expect((await owner.comments.decisions(taskId)).map((item) => item.id)).toEqual([root.id])
+    expect(await owner.comments.pinned(taskId)).toEqual([])
+    expect((await owner.comments.getById(root.id)).decidedAt).toBe(decision.decidedAt)
+
+    expect((await owner.comments.setDecision({ commentId: root.id, decided: false })).decidedAt).toBeNull()
+    expect(await member.comments.decisions(taskId)).toEqual([])
+    await owner.comments.remove(root.id)
+  })
+
   it('notifies a mentioned member with a link to the comment', async () => {
     const mention = `<span data-type="mention" data-id="${memberUserId}" data-label="x" class="mention">@x</span>`
     const comment = await owner.comments.create({ taskId, body: `<p>${mention} please look</p>` })

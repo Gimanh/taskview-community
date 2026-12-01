@@ -32,8 +32,9 @@ import {
     type CommentRootsArgs,
     type CommentNotifiedArgs,
     type CommentPermissionHoldersArgs,
-    type CommentSetPinnedArgs,
-    type CommentSetPinnedResult,
+    type CommentListMarkedArgs,
+    type CommentSetMarkArgs,
+    type CommentSetMarkResult,
     type CommentSetSubscribedArgs,
     type CommentTaskRef,
     type CommentTaskUserArgs,
@@ -46,6 +47,11 @@ const AuthUsers = alias(UsersSchema, 'auth_users');
 const Replies = alias(CommentsSchema, 'replies');
 
 export class CommentsRepository {
+    private static readonly MARK_COLUMNS = {
+        pinned: { at: CommentsSchema.pinnedAt },
+        decision: { at: CommentsSchema.decidedAt },
+    } as const;
+
     private readonly db = Database.getInstance();
 
     async getTaskRef(taskId: number): Promise<CommentTaskRef | null> {
@@ -181,7 +187,7 @@ export class CommentsRepository {
             const [locked] = await tx.select().from(CommentsSchema).where(eq(CommentsSchema.id, commentId)).for('update');
             if (!locked || locked.deletedAt !== null) return false;
 
-            await tx.update(CommentsSchema).set({ body: '', deletedAt: new Date(), pinnedAt: null, pinnedBy: null }).where(eq(CommentsSchema.id, commentId));
+            await tx.update(CommentsSchema).set({ body: '', deletedAt: new Date(), pinnedAt: null, pinnedBy: null, decidedAt: null, decidedBy: null }).where(eq(CommentsSchema.id, commentId));
             await tx.delete(CommentMentionsSchema).where(eq(CommentMentionsSchema.commentId, commentId));
             await tx.delete(CommentFilesSchema).where(eq(CommentFilesSchema.commentId, commentId));
             await tx.delete(NotificationsSchema).where(eq(NotificationsSchema.commentId, commentId));
@@ -189,32 +195,38 @@ export class CommentsRepository {
         });
     }
 
-    async listPinned(taskId: number): Promise<CommentsSchemaTypeForSelect[]> {
+    async listMarked(args: CommentListMarkedArgs): Promise<CommentsSchemaTypeForSelect[]> {
+        const { at } = CommentsRepository.MARK_COLUMNS[args.mark];
         return this.db.dbDrizzle
             .select()
             .from(CommentsSchema)
-            .where(and(eq(CommentsSchema.taskId, taskId), isNotNull(CommentsSchema.pinnedAt), isNull(CommentsSchema.deletedAt)))
-            .orderBy(desc(CommentsSchema.pinnedAt), desc(CommentsSchema.id));
+            .where(and(eq(CommentsSchema.taskId, args.taskId), isNotNull(at), isNull(CommentsSchema.deletedAt)))
+            .orderBy(desc(at), desc(CommentsSchema.id));
     }
 
-    async setPinned(args: CommentSetPinnedArgs): Promise<CommentSetPinnedResult> {
+    async setMark(args: CommentSetMarkArgs): Promise<CommentSetMarkResult> {
+        const pinning = args.mark === 'pinned';
+        const { at } = CommentsRepository.MARK_COLUMNS[args.mark];
         return this.db.dbDrizzle.transaction(async (tx) => {
             await tx.select({ id: TasksSchema.id }).from(TasksSchema).where(eq(TasksSchema.id, args.taskId)).for('no key update');
             const [locked] = await tx.select().from(CommentsSchema).where(eq(CommentsSchema.id, args.commentId)).for('update');
             if (!locked || locked.deletedAt !== null || locked.taskId !== args.taskId) return { ok: false, reason: 'gone' };
-            if (args.pinned === (locked.pinnedAt !== null)) return { ok: true, row: locked, changed: false };
+            const current = pinning ? locked.pinnedAt : locked.decidedAt;
+            if (args.marked === (current !== null)) return { ok: true, row: locked, changed: false };
 
-            if (args.pinned) {
-                const [pinned] = await tx
+            if (args.marked) {
+                const [marked] = await tx
                     .select({ value: count() })
                     .from(CommentsSchema)
-                    .where(and(eq(CommentsSchema.taskId, args.taskId), isNotNull(CommentsSchema.pinnedAt), isNull(CommentsSchema.deletedAt)));
-                if (Number(pinned?.value ?? 0) >= args.maxPinned) return { ok: false, reason: 'limit' };
+                    .where(and(eq(CommentsSchema.taskId, args.taskId), isNotNull(at), isNull(CommentsSchema.deletedAt)));
+                if (Number(marked?.value ?? 0) >= args.max) return { ok: false, reason: 'limit' };
             }
 
+            const when = args.marked ? new Date() : null;
+            const who = args.marked ? args.userId : null;
             const [row] = await tx
                 .update(CommentsSchema)
-                .set(args.pinned ? { pinnedAt: new Date(), pinnedBy: args.userId } : { pinnedAt: null, pinnedBy: null })
+                .set(pinning ? { pinnedAt: when, pinnedBy: who } : { decidedAt: when, decidedBy: who })
                 .where(eq(CommentsSchema.id, args.commentId))
                 .returning();
             return { ok: true, row, changed: true };

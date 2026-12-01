@@ -8,7 +8,7 @@ import { commentFirstLine } from '@/helpers/commentText'
 import { useCommentsStore } from '@/stores/comments.store'
 import { useTasksStore } from '@/stores/tasks.store'
 import { useTaskDetailPanel } from '@/composables/useTaskDetailPanel'
-import type { CommentsSetPinnedArgs } from '@/types/comments.types'
+import type { CommentsSetMarkArgs } from '@/types/comments.types'
 
 export function useCommentActions() {
   const { t } = useI18n()
@@ -19,9 +19,9 @@ export function useCommentActions() {
   const { openTask } = useTaskDetailPanel()
   const busy = ref(false)
 
-  async function setPinned(args: CommentsSetPinnedArgs) {
+  async function setMark(args: CommentsSetMarkArgs) {
     busy.value = true
-    const errorKey = await commentsStore.setPinned(args)
+    const errorKey = await commentsStore.setMark(args)
     busy.value = false
     if (errorKey) toast.add({ title: t(errorKey), color: 'error' })
   }
@@ -55,5 +55,5 @@ export function useCommentActions() {
     })
   }
 
-  return { busy, setPinned, createTask }
+  return { busy, setMark, createTask }
 }

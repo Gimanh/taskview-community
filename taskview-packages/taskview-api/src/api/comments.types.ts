@@ -19,6 +19,8 @@ export type TvComment = {
     deleted: boolean;
     // When the comment was pinned in its task; null when it is not pinned
     pinnedAt: string | null;
+    // When the comment was marked as a decision of its task; null when it is not one
+    decidedAt: string | null;
     // Empty for a viewer without file_can_view
     files: TvFile[];
     replies: TvComment[];
@@ -87,4 +89,14 @@ export type TvCommentPin = {
     pinnedAt: string | null;
 };
 
-export type TvCommentChangeKind = 'created' | 'updated' | 'deleted' | 'pinned';
+export type TvCommentDecisionArgs = {
+    commentId: number;
+    decided: boolean;
+};
+
+export type TvCommentDecision = {
+    commentId: number;
+    decidedAt: string | null;
+};
+
+export type TvCommentChangeKind = 'created' | 'updated' | 'deleted' | 'pinned' | 'decided';

@@ -43,6 +43,13 @@ export class NotificationMessages {
         };
     }
 
+    static decision(taskDescription: string | null, decidedByName: string): NotificationMessage {
+        return {
+            title: `Task: ${taskDescription || 'Task'}`,
+            body: `${decidedByName} marked a comment as a decision`,
+        };
+    }
+
     static statusChange(taskDescription: string | null, newStatus: string): NotificationMessage {
         return {
             title: `Task: ${taskDescription || 'Task'}`,

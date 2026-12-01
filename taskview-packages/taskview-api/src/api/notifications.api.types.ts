@@ -3,6 +3,7 @@ export enum NotificationType {
     ASSIGN = 'assign',
     MENTION = 'mention',
     COMMENT = 'comment',
+    DECISION = 'decision',
     STATUS_CHANGE = 'status_change',
 }
 

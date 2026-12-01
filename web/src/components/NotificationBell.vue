@@ -141,6 +141,7 @@ const notificationIconMap: Partial<Record<NotificationType, string>> = {
   [NotificationType.ASSIGN]: 'i-lucide-user-plus',
   [NotificationType.MENTION]: 'i-lucide-at-sign',
   [NotificationType.COMMENT]: 'i-lucide-message-circle',
+  [NotificationType.DECISION]: 'i-lucide-badge-check',
   [NotificationType.STATUS_CHANGE]: 'i-lucide-arrow-right-left',
 }
 

@@ -16,11 +16,14 @@ export const CommentsSchema = commentsSchema.table('comments', {
     deletedAt: timestamp('deleted_at'),
     pinnedAt: timestamp('pinned_at'),
     pinnedBy: integer('pinned_by').references(() => UsersSchema.id, { onDelete: 'set null' }),
+    decidedAt: timestamp('decided_at'),
+    decidedBy: integer('decided_by').references(() => UsersSchema.id, { onDelete: 'set null' }),
 }, (t) => [
     index('comments_task_id_idx').on(t.taskId, t.id),
     index('comments_parent_idx').on(t.parentId),
     index('comments_author_created_idx').on(t.authorId, t.createdAt),
     index('comments_task_pinned_idx').on(t.taskId, t.pinnedAt),
+    index('comments_task_decided_idx').on(t.taskId, t.decidedAt),
 ]);
 
 export const CommentMentionsSchema = commentsSchema.table('comment_mentions', {

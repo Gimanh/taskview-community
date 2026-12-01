@@ -6,6 +6,8 @@ import type {
     TvCommentListArgs,
     TvCommentMentionable,
     TvCommentPage,
+    TvCommentDecision,
+    TvCommentDecisionArgs,
     TvCommentPin,
     TvCommentPinArgs,
     TvCommentTaskState,
@@ -67,6 +69,16 @@ export default class TvCommentsApi extends TvApiBase {
     public async setPinned(args: TvCommentPinArgs) {
         return this.request(
             this.$axios.put<AppResponse<TvCommentPin>>(`${this.moduleUrl}/${args.commentId}/pin`, { pinned: args.pinned })
+        );
+    }
+
+    public async decisions(taskId: number) {
+        return this.request(this.$axios.get<AppResponse<TvComment[]>>(`${this.moduleUrl}/task/${taskId}/decisions`));
+    }
+
+    public async setDecision(args: TvCommentDecisionArgs) {
+        return this.request(
+            this.$axios.put<AppResponse<TvCommentDecision>>(`${this.moduleUrl}/${args.commentId}/decision`, { decided: args.decided })
         );
     }
 

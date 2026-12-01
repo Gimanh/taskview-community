@@ -56,6 +56,16 @@
             :aria-label="t('comments.pinned')"
             data-testid="comment-pinned-mark"
           />
+          <UBadge
+            v-if="comment.decidedAt"
+            :label="t('comments.decision')"
+            icon="i-lucide-badge-check"
+            color="primary"
+            variant="soft"
+            size="sm"
+            class="self-center"
+            data-testid="comment-decision-mark"
+          />
         </div>
         <UButton
           v-if="canReply"

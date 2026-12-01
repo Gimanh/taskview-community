@@ -264,7 +264,7 @@ describe('Comments module: rules added after the security review', () => {
             const response = await post(taskId, `<p>ping ${mention(reader)}</p>`, { auth: adderOnly.auth });
             expect(response.status).toBe(200);
             expect(response.data.response.replies).toEqual([]);
-            expect(Object.keys(response.data.response).sort()).toEqual(['author', 'body', 'createdAt', 'deleted', 'editedAt', 'files', 'id', 'parentId', 'pinnedAt', 'replies', 'taskId']);
+            expect(Object.keys(response.data.response).sort()).toEqual(['author', 'body', 'createdAt', 'decidedAt', 'deleted', 'editedAt', 'files', 'id', 'parentId', 'pinnedAt', 'replies', 'taskId']);
         });
     });
 

@@ -3,6 +3,7 @@ export enum NotificationType {
     ASSIGN = 'assign',
     MENTION = 'mention',
     COMMENT = 'comment',
+    DECISION = 'decision',
     STATUS_CHANGE = 'status_change',
 }
 
@@ -59,6 +60,7 @@ export interface TypeSettingsMap {
     [NotificationType.ASSIGN]: InstantTypeSettings;
     [NotificationType.MENTION]: InstantTypeSettings;
     [NotificationType.COMMENT]: InstantTypeSettings;
+    [NotificationType.DECISION]: InstantTypeSettings;
     [NotificationType.STATUS_CHANGE]: InstantTypeSettings;
 }
 

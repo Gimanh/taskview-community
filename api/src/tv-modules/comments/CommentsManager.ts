@@ -1,3 +1,4 @@
+import type { CommentsSchemaTypeForSelect } from 'taskview-db-schemas';
 import type { AppUser } from '../../core/AppUser';
 import { eventBus } from '../../core/EventBus';
 import { GoalPermissions } from '../../types/auth.types';
@@ -9,6 +10,7 @@ import { CommentsConfig } from './CommentsConfig';
 import { CommentsRepository } from './CommentsRepository';
 import {
     COMMENT_MARKUP_FACTOR,
+    COMMENT_MAX_DECISIONS,
     COMMENT_MAX_PINNED,
     COMMENT_MAX_REPLIES,
     CommentEvents,
@@ -21,6 +23,10 @@ import {
     type CommentRootsWindow,
     type CommentMentionableDto,
     type CommentPageDto,
+    type CommentDecisionArgs,
+    type CommentDecisionDto,
+    type CommentListMarkedArgs,
+    type CommentMarkCommentArgs,
     type CommentPinArgs,
     type CommentPinDto,
     type CommentResult,
@@ -41,6 +47,8 @@ const { ok, fail } = CommentResults;
 export class CommentsManager {
     private static readonly TOO_LONG = 'The comment is too long';
     private static readonly TOO_MUCH_MARKUP = 'The comment has too much formatting for its text';
+    private static readonly TOO_MANY_PINNED = `A task can have at most ${COMMENT_MAX_PINNED} pinned comments: unpin one first`;
+    private static readonly TOO_MANY_DECISIONS = `A task can have at most ${COMMENT_MAX_DECISIONS} decisions: unmark one first`;
     static readonly VIEW_PERMISSIONS = [GoalPermissions.COMPONENT_CAN_WATCH_CONTENT, GoalPermissions.COMMENT_CAN_VIEW];
 
     private readonly user: AppUser;
@@ -249,40 +257,57 @@ export class CommentsManager {
     }
 
     async pinned(taskId: number): Promise<CommentResult<CommentDto[]>> {
-        const task = await this.repository.getTaskRef(taskId);
-        if (!task) return fail('not_found');
-        const rows = await this.repository.listPinned(task.id);
-        return ok(await this.toDtos({ rows, replies: [], withFiles: await this.canViewFiles(task.goalId) }));
+        return this.marked({ taskId, mark: 'pinned' });
+    }
+
+    async decisions(taskId: number): Promise<CommentResult<CommentDto[]>> {
+        return this.marked({ taskId, mark: 'decision' });
     }
 
     async setPinned(args: CommentPinArgs): Promise<CommentResult<CommentPinDto>> {
+        const result = await this.markComment({ commentId: args.commentId, mark: 'pinned', marked: args.pinned, max: COMMENT_MAX_PINNED });
+        if (!result.ok) return result;
+        return ok({ commentId: result.data.id, pinnedAt: result.data.pinnedAt?.toISOString() ?? null });
+    }
+
+    async setDecision(args: CommentDecisionArgs): Promise<CommentResult<CommentDecisionDto>> {
+        const result = await this.markComment({ commentId: args.commentId, mark: 'decision', marked: args.decided, max: COMMENT_MAX_DECISIONS });
+        if (!result.ok) return result;
+        return ok({ commentId: result.data.id, decidedAt: result.data.decidedAt?.toISOString() ?? null });
+    }
+
+    private async marked(args: CommentListMarkedArgs): Promise<CommentResult<CommentDto[]>> {
+        const task = await this.repository.getTaskRef(args.taskId);
+        if (!task) return fail('not_found');
+        const rows = await this.repository.listMarked({ taskId: task.id, mark: args.mark });
+        return ok(await this.toDtos({ rows, replies: [], withFiles: await this.canViewFiles(task.goalId) }));
+    }
+
+    private async markComment(args: CommentMarkCommentArgs): Promise<CommentResult<CommentsSchemaTypeForSelect>> {
         const current = await this.repository.getById(args.commentId);
         if (!current || current.deletedAt !== null) return fail('not_found');
         const task = await this.repository.getTaskRef(current.taskId);
         if (!task) return fail('not_found');
 
-        const result = await this.repository.setPinned({
+        const result = await this.repository.setMark({
             commentId: current.id,
             taskId: task.id,
             userId: this.userId,
-            pinned: args.pinned,
-            maxPinned: COMMENT_MAX_PINNED,
+            mark: args.mark,
+            marked: args.marked,
+            max: args.max,
         });
         if (!result.ok) {
-            if (result.reason === 'limit') return fail('invalid', `A task can have at most ${COMMENT_MAX_PINNED} pinned comments: unpin one first`);
-            return fail('not_found');
+            if (result.reason !== 'limit') return fail('not_found');
+            return fail('invalid', args.mark === 'pinned' ? CommentsManager.TOO_MANY_PINNED : CommentsManager.TOO_MANY_DECISIONS);
         }
 
         if (result.changed) {
-            eventBus.emit(CommentEvents.Pinned, {
-                commentId: current.id,
-                taskId: task.id,
-                goalId: task.goalId,
-                parentId: current.parentId,
-                initiatorId: this.userId,
-            });
+            const payload = { commentId: current.id, taskId: task.id, goalId: task.goalId, parentId: current.parentId, initiatorId: this.userId };
+            if (args.mark === 'pinned') eventBus.emit(CommentEvents.Pinned, payload);
+            else eventBus.emit(CommentEvents.Decided, { ...payload, decided: args.marked });
         }
-        return ok({ commentId: current.id, pinnedAt: result.row.pinnedAt?.toISOString() ?? null });
+        return ok(result.row);
     }
 
     async taskState(taskId: number): Promise<CommentResult<CommentTaskStateDto>> {
@@ -392,6 +417,7 @@ export class CommentsManager {
             editedAt: deleted ? null : (row.editedAt?.toISOString() ?? null),
             deleted,
             pinnedAt: deleted ? null : (row.pinnedAt?.toISOString() ?? null),
+            decidedAt: deleted ? null : (row.decidedAt?.toISOString() ?? null),
             files: deleted ? [] : (args.files.get(row.id) ?? []),
             replies: args.replies,
         };

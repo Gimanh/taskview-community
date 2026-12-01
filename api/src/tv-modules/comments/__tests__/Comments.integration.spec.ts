@@ -896,6 +896,161 @@ describe('Comments module', () => {
         });
     });
 
+    describe('decisions', () => {
+        const pin = (commentId: number, pinned: boolean, auth = owner) => api.put(`/module/comments/${commentId}/pin`, { pinned }, auth);
+        const decide = (commentId: number, decided: boolean, auth = owner) =>
+            api.put<Wrapped<{ commentId: number; decidedAt: string | null }>>(`/module/comments/${commentId}/decision`, { decided }, auth);
+        const decisionsOf = (taskId: number, auth = owner) => api.get<Wrapped<CommentDto[]>>(`/module/comments/task/${taskId}/decisions`, auth);
+        const pinnedOf = (taskId: number) => api.get<Wrapped<CommentDto[]>>(`/module/comments/task/${taskId}/pinned`, owner);
+
+        it('marks a comment and a reply as decisions, lists the latest first and unmarks', async () => {
+            const taskId = await createTask('decision');
+            const root = (await post(taskId, '<p>root</p>')).data.response;
+            const reply = (await post(taskId, '<p>reply</p>', { parentId: root.id })).data.response;
+            expect(root.decidedAt).toBeNull();
+
+            const first = await decide(root.id, true);
+            expect(first.status).toBe(200);
+            expect(first.data.response.decidedAt).not.toBeNull();
+            expect((await decide(reply.id, true)).status).toBe(200);
+
+            const listed = (await decisionsOf(taskId)).data.response;
+            expect(listed.map((c) => c.id)).toEqual([reply.id, root.id]);
+            expect(listed[0]).toMatchObject({ parentId: root.id, body: '<p>reply</p>', replies: [] });
+
+            const [inThread] = (await list(taskId)).data.response.items;
+            expect(inThread.decidedAt).toBe(first.data.response.decidedAt);
+            expect(inThread.replies[0].decidedAt).not.toBeNull();
+
+            const again = await decide(root.id, true);
+            expect(again.data.response.decidedAt).toBe(first.data.response.decidedAt);
+
+            expect((await decide(root.id, false)).data.response.decidedAt).toBeNull();
+            expect((await decisionsOf(taskId)).data.response.map((c) => c.id)).toEqual([reply.id]);
+        });
+
+        it('keeps decisions and pins apart: one does not set, clear or count towards the other', async () => {
+            const taskId = await createTask('decision vs pin');
+            const both = (await post(taskId, '<p>both</p>')).data.response;
+            const onlyPinned = (await post(taskId, '<p>pinned</p>')).data.response;
+            const onlyDecided = (await post(taskId, '<p>decided</p>')).data.response;
+
+            await pin(both.id, true);
+            await pin(onlyPinned.id, true);
+            await decide(both.id, true);
+            await decide(onlyDecided.id, true);
+
+            expect((await pinnedOf(taskId)).data.response.map((c) => c.id).sort()).toEqual([both.id, onlyPinned.id].sort());
+            expect((await decisionsOf(taskId)).data.response.map((c) => c.id).sort()).toEqual([both.id, onlyDecided.id].sort());
+
+            await pin(both.id, false);
+            const items = (await list(taskId)).data.response.items;
+            expect(items.find((c) => c.id === both.id)).toMatchObject({ pinnedAt: null });
+            expect(items.find((c) => c.id === both.id)?.decidedAt).not.toBeNull();
+            expect(items.find((c) => c.id === onlyPinned.id)?.decidedAt).toBeNull();
+            expect(items.find((c) => c.id === onlyDecided.id)?.pinnedAt).toBeNull();
+        });
+
+        it('lets a writer mark a comment of someone else, but not a reader or a moderator who cannot write', async () => {
+            const taskId = await createTask('decision access');
+            const writer = await addMember('decider', WRITER);
+            const reader = await addMember('decision-reader', READER);
+            const moderator = await addMember('decision-moderator', [...READER, COMMENT_CAN_MANAGE]);
+            const blind = await addMember('decision-blind', [COMPONENT_CAN_WATCH_CONTENT, COMMENT_CAN_ADD]);
+            const outsider = await createUser('decision-outsider');
+            const created = (await post(taskId, '<p>decision</p>')).data.response;
+
+            expect((await decide(created.id, true, reader.auth)).status).toBe(403);
+            expect((await decide(created.id, true, moderator.auth)).status).toBe(403);
+            expect((await decide(created.id, true, blind.auth)).status).toBe(403);
+            expect((await decide(created.id, true, outsider.auth)).status).toBe(404);
+            expect((await decide(created.id, true, writer.auth)).status).toBe(200);
+
+            expect((await decisionsOf(taskId, reader.auth)).data.response.map((c) => c.id)).toEqual([created.id]);
+            expect((await decisionsOf(taskId, blind.auth)).status).toBe(403);
+            expect((await decisionsOf(taskId, outsider.auth)).status).toBe(404);
+        });
+
+        it('refuses a malformed request, an unknown comment and a deleted one', async () => {
+            const taskId = await createTask('decision invalid');
+            const root = (await post(taskId, '<p>root</p>')).data.response;
+            await post(taskId, '<p>reply</p>', { parentId: root.id });
+
+            expect((await api.put(`/module/comments/${root.id}/decision`, {}, owner)).status).toBe(400);
+            expect((await api.put(`/module/comments/${root.id}/decision`, { decided: 'yes' }, owner)).status).toBe(400);
+            expect((await api.put(`/module/comments/${root.id}/decision`, { pinned: true }, owner)).status).toBe(400);
+            expect((await decide(2147483000, true)).status).toBe(404);
+
+            await api.delete(`/module/comments/${root.id}`, owner);
+            expect((await decide(root.id, true)).status).toBe(404);
+        });
+
+        it('unmarks a decision when the comment is deleted', async () => {
+            const taskId = await createTask('decision delete');
+            const root = (await post(taskId, '<p>root</p>')).data.response;
+            await post(taskId, '<p>reply</p>', { parentId: root.id });
+            await decide(root.id, true);
+
+            await api.delete(`/module/comments/${root.id}`, owner);
+
+            expect((await decisionsOf(taskId)).data.response).toEqual([]);
+            const [placeholder] = (await list(taskId)).data.response.items;
+            expect(placeholder).toMatchObject({ id: root.id, deleted: true, decidedAt: null });
+        });
+
+        it('keeps at most 20 decisions in a task, whatever is pinned', async () => {
+            const taskId = await createTask('decision limit');
+            const ids: number[] = [];
+            for (let i = 0; i < 21; i++) ids.push((await post(taskId, `<p>c${i}</p>`)).data.response.id);
+            for (const id of ids.slice(0, 20)) expect((await pin(id, true)).status).toBe(200);
+            for (const id of ids.slice(0, 20)) expect((await decide(id, true)).status).toBe(200);
+
+            const over = await decide(ids[20], true);
+            expect(over.status).toBe(400);
+            expect(over.data).toContain('20');
+
+            await decide(ids[0], false);
+            expect((await decide(ids[20], true)).status).toBe(200);
+            expect((await decisionsOf(taskId)).data.response).toHaveLength(20);
+        });
+
+        it('notifies the followers of the task once, but not the one who marked it or someone who unfollowed', async () => {
+            const marker = await addMember('decision-marker', WRITER);
+            const follower = await addMember('decision-follower', WRITER);
+            const unfollowed = await addMember('decision-unfollowed', WRITER);
+            const bystander = await addMember('decision-bystander', READER);
+            const taskId = await createTask('decision notify');
+            await post(taskId, '<p>I follow now</p>', { auth: follower.auth });
+            await post(taskId, '<p>me too, for a moment</p>', { auth: unfollowed.auth });
+            await api.put(`/module/comments/task/${taskId}/state`, { following: false }, unfollowed.auth);
+            const target = (await post(taskId, '<p>we ship on Friday</p>', { auth: marker.auth })).data.response;
+            const decisionsFor = async (expected: number) => (await notificationsOf(target.id, expected)).filter((row) => row.type === 'decision');
+            const others = (await notificationsOf(target.id, 2)).length;
+
+            expect((await decide(target.id, true, marker.auth)).status).toBe(200);
+            const sent = await decisionsFor(others + 2);
+            expect(sent.map((row) => row.userId).sort()).toEqual([ownerId, follower.id].sort());
+            expect(sent.every((row) => row.taskId === taskId)).toBe(true);
+            expect(sent.map((row) => row.userId)).not.toContain(bystander.id);
+
+            await decide(target.id, false, marker.auth);
+            await decide(target.id, true, marker.auth);
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            expect(await decisionsFor(others + 2)).toHaveLength(2);
+        });
+
+        it('limits an API token to the comment permissions in its scope', async () => {
+            const taskId = await createTask('decision token');
+            const created = (await post(taskId, '<p>root</p>')).data.response;
+            const readOnly = await issueToken(READER);
+            const writing = await issueToken(WRITER);
+
+            expect((await decide(created.id, true, readOnly)).status).toBe(403);
+            expect((await decide(created.id, true, writing)).status).toBe(200);
+            expect((await decisionsOf(taskId, readOnly)).data.response.map((c) => c.id)).toEqual([created.id]);
+        });
+    });
+
     describe('task lifecycle', () => {
         it('deletes the comments together with the task', async () => {
             const reader = await addMember('lifecycle', READER);

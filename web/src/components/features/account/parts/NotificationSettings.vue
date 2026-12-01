@@ -102,6 +102,11 @@ const notificationTypes = computed<NotificationSettingType[]>(() => [
     label: t('notifications.settings.types.mention'),
     description: t('notifications.settings.types.mentionDescription'),
   },
+  {
+    type: NotificationType.DECISION,
+    label: t('notifications.settings.types.decision'),
+    description: t('notifications.settings.types.decisionDescription'),
+  },
   ...extensionTypes.flatMap((provided) => provided.value),
 ])
 

@@ -3,6 +3,7 @@ import { isAxiosError } from 'axios'
 import type { TvComment, TvCommentCreateArgs, TvCommentMentionable, TvCommentUpdateArgs } from 'taskview-api'
 import { $tvApi } from '@/plugins/axios'
 import { logError } from '@/helpers/Helper'
+import { COMMENT_MARKS } from '@/helpers/commentMarks'
 import type {
   CommentThreadState,
   CommentsLoadAroundArgs,
@@ -10,7 +11,8 @@ import type {
   CommentsRemoteChangeArgs,
   CommentsRemoveArgs,
   CommentsSetFollowingArgs,
-  CommentsSetPinnedArgs,
+  CommentsFetchMarkedArgs,
+  CommentsSetMarkArgs,
   CommentsShowPageArgs,
   CommentsStoreState,
   CommentsWriteOutcome,
@@ -26,12 +28,14 @@ export const useCommentsStore = defineStore('comments', {
     taskStates: {},
     mentionable: {},
     pinned: {},
+    decisions: {},
   }),
   getters: {
     limits: (state) => state.config ?? DEFAULT_CONFIG,
     threadOf: (state) => (taskId: number): CommentThreadState | null => state.threads[taskId] ?? null,
     mentionableFor: (state) => (taskId: number): TvCommentMentionable[] => state.mentionable[taskId] ?? [],
     pinnedOf: (state) => (taskId: number): TvComment[] => state.pinned[taskId] ?? [],
+    decisionsOf: (state) => (taskId: number): TvComment[] => state.decisions[taskId] ?? [],
     isFollowing: (state) => (taskId: number): boolean => state.taskStates[taskId]?.following ?? false,
   },
   actions: {
@@ -118,7 +122,8 @@ export const useCommentsStore = defineStore('comments', {
       try {
         const comment = await $tvApi.comments.update(args)
         this.applyWritten(comment)
-        if (comment.pinnedAt) void this.fetchPinned(comment.taskId)
+        if (comment.pinnedAt) void this.fetchMarked({ taskId: comment.taskId, mark: 'pinned' })
+        if (comment.decidedAt) void this.fetchMarked({ taskId: comment.taskId, mark: 'decision' })
         return { comment, errorKey: null }
       } catch (err) {
         return { comment: null, errorKey: this.errorKeyOf(err, 'comments.errors.saveFailed') }
@@ -129,26 +134,39 @@ export const useCommentsStore = defineStore('comments', {
       const done = await $tvApi.comments.remove(args.commentId).then(() => true).catch(logError)
       if (!done) return false
       await this.refreshRoot({ taskId: args.taskId, rootId: args.parentId ?? args.commentId })
-      if (this.pinnedOf(args.taskId).some((comment) => comment.id === args.commentId)) void this.fetchPinned(args.taskId)
+      const listed = [...this.pinnedOf(args.taskId), ...this.decisionsOf(args.taskId)]
+      if (listed.some((comment) => comment.id === args.commentId)) void this.fetchMarks(args.taskId)
       return true
     },
 
-    async fetchPinned(taskId: number): Promise<void> {
-      const pinned = await $tvApi.comments.pinned(taskId).catch(logError)
-      if (pinned) this.pinned[taskId] = pinned
+    async fetchMarked(args: CommentsFetchMarkedArgs): Promise<void> {
+      const { taskId } = args
+      if (args.mark === 'pinned') {
+        const pinned = await $tvApi.comments.pinned(taskId).catch(logError)
+        if (pinned) this.pinned[taskId] = pinned
+        return
+      }
+      const decisions = await $tvApi.comments.decisions(taskId).catch(logError)
+      if (decisions) this.decisions[taskId] = decisions
     },
 
-    async setPinned(args: CommentsSetPinnedArgs): Promise<string | null> {
-      const { comment } = args
+    async fetchMarks(taskId: number): Promise<void> {
+      await Promise.all([this.fetchMarked({ taskId, mark: 'pinned' }), this.fetchMarked({ taskId, mark: 'decision' })])
+    },
+
+    async setMark(args: CommentsSetMarkArgs): Promise<string | null> {
+      const { comment, mark, marked } = args
       try {
-        await $tvApi.comments.setPinned({ commentId: comment.id, pinned: args.pinned })
+        if (mark === 'pinned') await $tvApi.comments.setPinned({ commentId: comment.id, pinned: marked })
+        else await $tvApi.comments.setDecision({ commentId: comment.id, decided: marked })
       } catch (err) {
         logError(err)
-        return isAxiosError(err) && err.response?.status === 400 ? 'comments.errors.pinLimit' : 'comments.errors.pinFailed'
+        const view = COMMENT_MARKS[mark]
+        return isAxiosError(err) && err.response?.status === 400 ? view.limitErrorKey : view.failedErrorKey
       }
       await Promise.all([
         this.refreshRoot({ taskId: comment.taskId, rootId: comment.parentId ?? comment.id }),
-        this.fetchPinned(comment.taskId),
+        this.fetchMarked({ taskId: comment.taskId, mark }),
       ])
       return null
     },
@@ -178,7 +196,9 @@ export const useCommentsStore = defineStore('comments', {
     handleRemoteChange(args: CommentsRemoteChangeArgs) {
       if (!this.threads[args.taskId]?.loaded) return
       void this.refreshRoot({ taskId: args.taskId, rootId: args.parentId ?? args.commentId })
-      if (args.kind !== 'created') void this.fetchPinned(args.taskId)
+      if (args.kind === 'pinned') void this.fetchMarked({ taskId: args.taskId, mark: 'pinned' })
+      else if (args.kind === 'decided') void this.fetchMarked({ taskId: args.taskId, mark: 'decision' })
+      else if (args.kind !== 'created') void this.fetchMarks(args.taskId)
       if (args.kind === 'created' || args.kind === 'updated') void this.fetchTaskState(args.taskId)
     },
 
@@ -189,7 +209,7 @@ export const useCommentsStore = defineStore('comments', {
         const middle = thread.items[Math.floor(thread.items.length / 2)]
         if (thread.nextAfterId !== null && middle) void this.loadAround({ taskId, commentId: middle.id })
         else void this.fetchThread(taskId)
-        void this.fetchPinned(taskId)
+        void this.fetchMarks(taskId)
       }
     },
 
@@ -198,6 +218,7 @@ export const useCommentsStore = defineStore('comments', {
       delete this.taskStates[taskId]
       delete this.mentionable[taskId]
       delete this.pinned[taskId]
+      delete this.decisions[taskId]
     },
 
     async refreshRoot(args: CommentsRefreshRootArgs): Promise<void> {

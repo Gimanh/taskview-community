@@ -13,9 +13,12 @@
           data-testid="comments-count"
         >· {{ total }}</span>
       </h3>
-      <CommentPinnedButton
+      <CommentMarkedButton
+        v-for="mark in COMMENT_MARK_ORDER"
+        :key="mark"
         :task-id="taskId"
-        @show="showPinned"
+        :mark="mark"
+        @show="showMarked"
       />
       <CommentFollowButton :task-id="taskId" />
     </div>
@@ -117,13 +120,14 @@ import { useCommentComposer } from '@/composables/useCommentComposer'
 import { useCommentScroll } from '@/composables/useCommentScroll'
 import { useCommentThread } from '@/composables/useCommentThread'
 import { provideCommentMenu } from '@/composables/useCommentMenu'
+import { COMMENT_MARK_ORDER } from '@/helpers/commentMarks'
 import CommentThread from './parts/CommentThread.vue'
 import CommentThreadMenu from './parts/CommentThreadMenu.vue'
 import CommentsLoadState from './parts/CommentsLoadState.vue'
 import CommentsJumpToLatest from './parts/CommentsJumpToLatest.vue'
 import CommentEditor from './parts/CommentEditor.vue'
 import CommentFollowButton from './parts/CommentFollowButton.vue'
-import CommentPinnedButton from './parts/CommentPinnedButton.vue'
+import CommentMarkedButton from './parts/CommentMarkedButton.vue'
 import CommentComposerContext from './parts/CommentComposerContext.vue'
 
 const props = defineProps<{
@@ -180,17 +184,17 @@ watch(
 
 onBeforeUnmount(() => commentsStore.forget(props.taskId))
 
-async function showPinned(commentId: number) {
+async function showMarked(commentId: number) {
   if (await focus(commentId)) return
   toast.add({ title: t('comments.errors.showFailed'), color: 'error' })
-  void commentsStore.fetchPinned(props.taskId)
+  void commentsStore.fetchMarks(props.taskId)
 }
 
 async function load(taskId: number) {
   failed.value = false
   void commentsStore.fetchConfig()
   void commentsStore.fetchTaskState(taskId)
-  void commentsStore.fetchPinned(taskId)
+  void commentsStore.fetchMarks(taskId)
   failed.value = !(await commentsStore.fetchThread(taskId))
 }
 </script>

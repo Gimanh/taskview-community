@@ -17,6 +17,7 @@ export function provideCommentMenu(): CommentMenuContext {
     return {
       edit: ownWritable,
       pin: canAddComments.value && canViewComments.value,
+      decide: canAddComments.value && canViewComments.value,
       createTask: canAddTask.value,
       remove: canManageComments.value || ownWritable,
     }

@@ -48,7 +48,7 @@ const db = () => Database.getInstance().dbDrizzle;
 const { COMPONENT_CAN_WATCH_CONTENT, COMMENT_CAN_VIEW, COMMENT_CAN_ADD, COMMENT_CAN_MANAGE, FILE_CAN_VIEW, COMPONENT_CAN_ADD_TASKS } = GoalPermissions;
 const READER = [COMPONENT_CAN_WATCH_CONTENT, COMMENT_CAN_VIEW];
 const WRITER = [...READER, COMMENT_CAN_ADD];
-const COMMENT_KEYS = ['author', 'body', 'createdAt', 'deleted', 'editedAt', 'files', 'id', 'parentId', 'pinnedAt', 'replies', 'taskId'];
+const COMMENT_KEYS = ['author', 'body', 'createdAt', 'decidedAt', 'deleted', 'editedAt', 'files', 'id', 'parentId', 'pinnedAt', 'replies', 'taskId'];
 // Markup that must never reach the database, whatever the client sent
 const FORBIDDEN = /<(script|img|iframe|style|svg|math|object|embed|form|input|button|link|meta|base)\b|\son\w+\s*=|\sstyle\s*=|javascript:|vbscript:|href="\s*data:|srcdoc/i;
 
@@ -381,7 +381,7 @@ describe('Comments module: edge cases', () => {
             const reply = await created(taskId, '<p>reply</p>', { parentId: root.id });
             expect((await api.delete(`/module/comments/${root.id}`, author.auth)).status).toBe(200);
 
-            const expected = { id: root.id, taskId, parentId: null, author: null, body: '', createdAt: root.createdAt, editedAt: null, deleted: true, pinnedAt: null, files: [] };
+            const expected = { id: root.id, taskId, parentId: null, author: null, body: '', createdAt: root.createdAt, editedAt: null, deleted: true, pinnedAt: null, decidedAt: null, files: [] };
             const [listed] = (await list(taskId)).data.response.items;
             expect({ ...listed, replies: [] }).toEqual({ ...expected, replies: [] });
             expect(listed.replies.map((c) => c.id)).toEqual([reply.id]);

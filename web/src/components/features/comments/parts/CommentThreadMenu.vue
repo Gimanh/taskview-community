@@ -21,6 +21,8 @@ import type { TvComment } from 'taskview-api'
 import { useCommentsStore } from '@/stores/comments.store'
 import { useCommentActions } from '@/composables/useCommentActions'
 import { useCommentMenu } from '@/composables/useCommentMenu'
+import { COMMENT_MARKS, isCommentMarked } from '@/helpers/commentMarks'
+import type { CommentMark } from '@/types/comments.types'
 import CommentDeleteDialog from './CommentDeleteDialog.vue'
 
 const emit = defineEmits<{
@@ -31,7 +33,7 @@ const { t } = useI18n()
 const toast = useToast()
 const commentsStore = useCommentsStore()
 const { open, target, actionsFor } = useCommentMenu()
-const { setPinned, createTask } = useCommentActions()
+const { setMark, createTask } = useCommentActions()
 
 const deleteOpen = ref(false)
 const deleting = shallowRef<TvComment | null>(null)
@@ -57,13 +59,17 @@ const menuItems = computed<DropdownMenuItem[]>(() => {
   }
   const items: DropdownMenuItem[] = []
   if (can.edit) items.push({ label: t('common.edit'), icon: 'i-lucide-pencil', onSelect: pick(() => emit('edit', comment)) })
-  if (can.pin) {
-    items.push(
-      comment.pinnedAt
-        ? { label: t('comments.unpin'), icon: 'i-lucide-pin-off', onSelect: () => void setPinned({ comment, pinned: false }) }
-        : { label: t('comments.pin'), icon: 'i-lucide-pin', onSelect: () => void setPinned({ comment, pinned: true }) },
-    )
+  const markItem = (mark: CommentMark): DropdownMenuItem => {
+    const view = COMMENT_MARKS[mark]
+    const marked = isCommentMarked(comment, mark)
+    return {
+      label: t(marked ? view.unmarkKey : view.markKey),
+      icon: marked ? view.offIcon : view.icon,
+      onSelect: () => void setMark({ comment, mark, marked: !marked }),
+    }
   }
+  if (can.pin) items.push(markItem('pinned'))
+  if (can.decide) items.push(markItem('decision'))
   if (can.createTask) items.push({ label: t('comments.createTask'), icon: 'i-lucide-list-plus', onSelect: () => void createTask(comment) })
   if (can.remove) {
     items.push({

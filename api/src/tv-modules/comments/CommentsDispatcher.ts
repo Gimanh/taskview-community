@@ -7,7 +7,7 @@ import { getNotificationService } from '../notifications/NotificationService';
 import { NotificationType } from '../notifications/types';
 import { CommentsManager } from './CommentsManager';
 import { CommentsRepository } from './CommentsRepository';
-import { COMMENTS_RT_EVENT, CommentEvents, type CommentNotifyArgs, type CommentRealtimeArgs } from './types';
+import { COMMENTS_RT_EVENT, CommentEvents, type CommentDecidedPayload, type CommentNotifyArgs, type CommentRealtimeArgs } from './types';
 
 export class CommentsDispatcher implements Dispatcher {
     private readonly repository = new CommentsRepository();
@@ -27,6 +27,10 @@ export class CommentsDispatcher implements Dispatcher {
         eventBus.on(CommentEvents.Pinned, (data) =>
             this.publish({ goalId: data.goalId, taskId: data.taskId, commentId: data.commentId, parentId: data.parentId, kind: 'pinned' })
         );
+        eventBus.on(CommentEvents.Decided, async (data) => {
+            await this.publish({ goalId: data.goalId, taskId: data.taskId, commentId: data.commentId, parentId: data.parentId, kind: 'decided' });
+            if (data.decided) await this.notifyDecision(data);
+        });
     }
 
     async registerWorkers(): Promise<void> { }
@@ -73,6 +77,38 @@ export class CommentsDispatcher implements Dispatcher {
         await service.notifyMany(recipients, NotificationType.COMMENT, NotificationMessages.comment(task.description, authorName), meta, task.id);
 
         if (!(await this.isLive(payload.commentId))) await this.repository.deleteNotificationsOf(payload.commentId);
+    }
+
+    private async notifyDecision(payload: CommentDecidedPayload): Promise<void> {
+        const task = await this.repository.getTaskRef(payload.taskId);
+        if (!task || !(await this.isDecision(payload.commentId))) return;
+
+        const [viewers, followers, alreadyNotified] = await Promise.all([
+            this.viewerIds(task.goalId),
+            this.followerIds(task.id),
+            this.repository.notifiedUserIds({ commentId: payload.commentId, type: NotificationType.DECISION }),
+        ]);
+        const recipients = [...followers].filter(
+            (userId) => userId !== payload.initiatorId && viewers.has(userId) && !alreadyNotified.includes(userId)
+        );
+        if (recipients.length === 0) return;
+
+        const names = await this.repository.userNames([payload.initiatorId]);
+        const meta = {
+            goalId: task.goalId,
+            goalListId: task.goalListId,
+            organizationId: await this.repository.organizationIdOfGoal(task.goalId),
+            commentId: payload.commentId,
+        };
+        const message = NotificationMessages.decision(task.description, names.get(payload.initiatorId) ?? 'Someone');
+        await getNotificationService().notifyMany(recipients, NotificationType.DECISION, message, meta, task.id);
+
+        if (!(await this.isLive(payload.commentId))) await this.repository.deleteNotificationsOf(payload.commentId);
+    }
+
+    private async isDecision(commentId: number): Promise<boolean> {
+        const comment = await this.repository.getById(commentId);
+        return comment !== null && comment.deletedAt === null && comment.decidedAt !== null;
     }
 
     private async isLive(commentId: number): Promise<boolean> {

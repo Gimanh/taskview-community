@@ -6,6 +6,7 @@ import {
     COMMENT_LIST_MAX_LIMIT,
     CommentArkTypeCommentIdParam,
     CommentArkTypeCreate,
+    CommentArkTypeDecision,
     CommentArkTypeListQuery,
     CommentArkTypePin,
     CommentArkTypeTaskIdParam,
@@ -112,6 +113,21 @@ export default class CommentsController {
         if (body instanceof type.errors) return res.status(400).send(body.summary);
 
         return this.sendResult(res, await req.appUser.commentsManager.setPinned({ commentId: params.commentId, pinned: body.pinned }));
+    });
+
+    decisions = this.safely(async (req, res) => {
+        const params = CommentArkTypeTaskIdParam(req.params);
+        if (params instanceof type.errors) return res.status(400).send(params.summary);
+        return this.sendResult(res, await req.appUser.commentsManager.decisions(params.taskId));
+    });
+
+    setDecision = this.safely(async (req, res) => {
+        const params = CommentArkTypeCommentIdParam(req.params);
+        if (params instanceof type.errors) return res.status(400).send(params.summary);
+        const body = CommentArkTypeDecision(req.body ?? {});
+        if (body instanceof type.errors) return res.status(400).send(body.summary);
+
+        return this.sendResult(res, await req.appUser.commentsManager.setDecision({ commentId: params.commentId, decided: body.decided }));
     });
 
     taskState = this.safely(async (req, res) => {

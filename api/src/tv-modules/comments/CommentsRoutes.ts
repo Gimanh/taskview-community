@@ -30,6 +30,7 @@ export default class CommentsRoutes implements Routable {
         this.router.get('/task/:taskId', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_VIEW], resolveGoalId: ofTask })], this.controller.list);
         this.router.post('/task/:taskId', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_ADD], resolveGoalId: ofTask })], this.controller.create);
         this.router.get('/task/:taskId/pinned', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_VIEW], resolveGoalId: ofTask })], this.controller.pinned);
+        this.router.get('/task/:taskId/decisions', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_VIEW], resolveGoalId: ofTask })], this.controller.decisions);
         this.router.get('/task/:taskId/state', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_VIEW], resolveGoalId: ofTask })], this.controller.taskState);
         this.router.put('/task/:taskId/state', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_VIEW], resolveGoalId: ofTask })], this.controller.setTaskState);
         this.router.get('/task/:taskId/mentionable', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_ADD], allOf: [COMMENT_CAN_VIEW], resolveGoalId: ofTask })], this.controller.mentionable);
@@ -38,6 +39,7 @@ export default class CommentsRoutes implements Routable {
         this.router.patch('/:commentId', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_ADD], resolveGoalId: ofComment })], this.controller.update);
 
         this.router.put('/:commentId/pin', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_ADD], allOf: [COMMENT_CAN_VIEW], resolveGoalId: ofComment })], this.controller.setPinned);
+        this.router.put('/:commentId/decision', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_ADD], allOf: [COMMENT_CAN_VIEW], resolveGoalId: ofComment })], this.controller.setDecision);
         this.router.delete('/:commentId', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_ADD, COMMENT_CAN_MANAGE], resolveGoalId: ofComment })], this.controller.remove);
     }
 }

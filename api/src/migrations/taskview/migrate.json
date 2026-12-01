@@ -963,6 +963,7 @@
             "/1.78.0/5.alter-notifications-comment-id.sql",
             "/1.78.0/6.comment-permissions.sql",
             "/1.78.0/7.alter-comments-pinned.sql",
+            "/1.78.0/8.alter-comments-decisions.sql",
             "/1.78.0/all-triggers.sql"
         ],
         "description": [
@@ -974,6 +975,7 @@
             "New column tasks.notifications.comment_id: the comment a notification is about, so the notification opens the task at that comment.",
             "New permission group 10 'comments' with comment_can_view, comment_can_add and comment_can_manage. They are not granted to the roles of existing projects: until the owner adds them in the role editor, only the project owner sees and writes comments.",
             "New columns tv_comments.comments.pinned_at and pinned_by: when a comment was pinned in its task and by whom. NULL means the comment is not pinned.",
+            "New columns tv_comments.comments.decided_at and decided_by: when a comment was marked as a decision of its task and by whom. NULL means the comment is not a decision. Independent of pinning.",
             "all-triggers.sql: re-applies all triggers idempotently and updates tasks.add_roles_and_permissions() so that in NEW projects the editor role gets all three comment permissions and the executor role gets comment_can_view and comment_can_add."
         ]
     }

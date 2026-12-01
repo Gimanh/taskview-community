@@ -17,6 +17,7 @@ export const COMMENT_MAX_REPLIES = 200;
 export const COMMENT_MARKUP_FACTOR = 6;
 // Pinned comments are a short list to keep at hand, not a second thread
 export const COMMENT_MAX_PINNED = 20;
+export const COMMENT_MAX_DECISIONS = 20;
 
 const toNumber = type('string | number').pipe((v) => Number(v));
 const toId = toNumber.to('0 < number.integer <= 2147483647');
@@ -34,6 +35,7 @@ export const CommentArkTypeUpdate = type({
     'fileIds?': 'string.uuid[]',
 });
 export const CommentArkTypePin = type({ pinned: 'boolean' });
+export const CommentArkTypeDecision = type({ decided: 'boolean' });
 export const CommentArkTypeTaskState = type({
     'read?': 'true',
     'following?': 'boolean',
@@ -58,6 +60,7 @@ export type CommentDto = {
     editedAt: string | null;
     deleted: boolean;
     pinnedAt: string | null;
+    decidedAt: string | null;
     files: FileDto[];
     replies: CommentDto[];
 };
@@ -65,6 +68,11 @@ export type CommentDto = {
 export type CommentPinDto = {
     commentId: number;
     pinnedAt: string | null;
+};
+
+export type CommentDecisionDto = {
+    commentId: number;
+    decidedAt: string | null;
 };
 
 export type CommentPageDto = {
@@ -140,15 +148,35 @@ export type CommentPinArgs = {
     pinned: boolean;
 };
 
-export type CommentSetPinnedArgs = {
+export type CommentDecisionArgs = {
+    commentId: number;
+    decided: boolean;
+};
+
+export type CommentMark = 'pinned' | 'decision';
+
+export type CommentListMarkedArgs = {
+    taskId: number;
+    mark: CommentMark;
+};
+
+export type CommentSetMarkArgs = {
     commentId: number;
     taskId: number;
     userId: number;
-    pinned: boolean;
-    maxPinned: number;
+    mark: CommentMark;
+    marked: boolean;
+    max: number;
 };
 
-export type CommentSetPinnedResult =
+export type CommentMarkCommentArgs = {
+    commentId: number;
+    mark: CommentMark;
+    marked: boolean;
+    max: number;
+};
+
+export type CommentSetMarkResult =
     | { ok: true; row: CommentsSchemaTypeForSelect; changed: boolean }
     | { ok: false; reason: 'gone' | 'limit' };
 
@@ -277,13 +305,14 @@ export type CommentPermissionGuardArgs = {
 
 export type CommentGoalIdResolver = (req: Request) => Promise<number | null>;
 
-export type CommentChangeKind = 'created' | 'updated' | 'deleted' | 'pinned';
+export type CommentChangeKind = 'created' | 'updated' | 'deleted' | 'pinned' | 'decided';
 
 export const CommentEvents = {
     Created: 'comment.created',
     Updated: 'comment.updated',
     Deleted: 'comment.deleted',
     Pinned: 'comment.pinned',
+    Decided: 'comment.decided',
 } as const;
 
 export type CommentWrittenPayload = {
@@ -313,6 +342,10 @@ export type CommentPinnedPayload = {
     goalId: number;
     parentId: number | null;
     initiatorId: number;
+};
+
+export type CommentDecidedPayload = CommentPinnedPayload & {
+    decided: boolean;
 };
 
 export type CommentRealtimeArgs = {
