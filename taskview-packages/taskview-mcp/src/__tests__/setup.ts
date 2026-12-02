@@ -37,6 +37,11 @@ export function mockApi(overrides: Record<string, Record<string, unknown>> = {})
       listForGoal: noop, listForTask: noop, getById: noop, downloadUrl: noop,
       link: noop, unlink: noop, rename: noop, deleteForever: noop,
     },
+    comments: {
+      config: noop, list: noop, getById: noop, create: noop, update: noop, remove: noop,
+      pinned: noop, setPinned: noop, decisions: noop, setDecision: noop,
+      taskState: noop, setTaskState: noop, mentionable: noop,
+    },
   }
 
   for (const [ns, methods] of Object.entries(overrides)) {
