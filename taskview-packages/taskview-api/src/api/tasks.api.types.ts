@@ -80,6 +80,8 @@ export type TaskFilters = {
     statuses?: number[];
     /** Any of these priorities; 0 stands for tasks without a priority */
     priorities?: Array<0 | 1 | 2 | 3>;
+    /** Any of these lists of the project; 0 stands for tasks outside every list */
+    lists?: number[];
 };
 
 export type TaskSortBy = 'date' | 'priority';

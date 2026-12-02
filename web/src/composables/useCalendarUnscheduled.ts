@@ -45,7 +45,7 @@ export function useCalendarUnscheduledTasks() {
 // Reloads the panel from its first page whenever the project, a filter or the search changes
 export function useCalendarUnscheduledLoader(goalId: () => number) {
   const calendarStore = useCalendarStore()
-  const { activeAssignees, activePriorities } = useCalendarUnscheduledFilters()
+  const { activeAssignees, activePriorities, activeLists } = useCalendarUnscheduledFilters()
   const { canViewTaskPriority } = useGoalPermissions()
   const search = refDebounced(toRef(() => calendarStore.unscheduledSearch.trim()), 300)
 
@@ -58,6 +58,7 @@ export function useCalendarUnscheduledLoader(goalId: () => number) {
     search: search.value,
     assignees: activeAssignees.value,
     priorities: activePriorities.value,
+    lists: activeLists.value,
     byPriority: canViewTaskPriority.value,
   }))
 

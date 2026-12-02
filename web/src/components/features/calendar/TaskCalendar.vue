@@ -6,8 +6,9 @@
   >
     <component
       :is="isMobile ? CalendarMobileToolbar : CalendarToolbar"
-      v-model:view="view"
+      :view="view"
       :title="title"
+      @update:view="pickView"
       @today="goToday"
       @prev="go('prev')"
       @next="go('next')"
@@ -179,6 +180,7 @@ import { useTaskDetailPanel } from '@/composables/useTaskDetailPanel'
 import { useTaskView } from '@/composables/useTaskView'
 import { useWeekStart } from '@/composables/useWeekStart'
 import { fitCalendarView, useCalendarRouteState, type CalendarView } from '@/composables/useCalendarRouteState'
+import { useCalendarPreferredView } from '@/composables/useCalendarPreferredView'
 import { useCalendarMonthAgenda } from '@/composables/useCalendarMonthAgenda'
 import { useCalendarSwipe } from '@/composables/useCalendarSwipe'
 import type { CalendarSwipeDirection } from '@/composables/useCalendarSwipe.types'
@@ -213,7 +215,13 @@ const toast = useToast()
 const weekStart = useWeekStart()
 const dragStep = useCalendarDragStep()
 const slotMinutes = useCalendarSlotMinutes()
-const { view, date } = useCalendarRouteState(isMobile.value ? 'month' : 'week')
+const { preferred, remember } = useCalendarPreferredView(isMobile.value)
+const { view, date } = useCalendarRouteState(preferred)
+
+function pickView(value: CalendarView) {
+  view.value = value
+  remember(value)
+}
 
 const calendarRef = useTemplateRef<InstanceType<typeof FullCalendar>>('calendarRef')
 const api = () => calendarRef.value?.getApi()

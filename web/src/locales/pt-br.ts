@@ -370,6 +370,10 @@ export default {
       anyAssignee: 'Todos os responsáveis',
       noAssignee: 'Sem responsável',
       findAssignee: 'Buscar responsável',
+      list: 'Lista',
+      anyList: 'Todas as listas',
+      noList: 'Sem lista',
+      findList: 'Buscar lista',
     },
     add: {
       title: 'Nova tarefa',

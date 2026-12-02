@@ -371,6 +371,10 @@ export default {
       anyAssignee: 'Все исполнители',
       noAssignee: 'Без исполнителя',
       findAssignee: 'Найти исполнителя',
+      list: 'Список',
+      anyList: 'Все списки',
+      noList: 'Без списка',
+      findList: 'Найти список',
     },
     add: {
       title: 'Новая задача',

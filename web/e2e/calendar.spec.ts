@@ -95,6 +95,18 @@ test.describe('Calendar', () => {
     await expect(page.getByTestId('calendar-view-month')).toHaveAttribute('aria-pressed', 'true')
   })
 
+  test('opens in the hours view and then in the view picked last', async ({ page }) => {
+    const projectId = await createProjectViaApi(page, `Calendar ${Date.now()}`)
+    await page.evaluate(() => localStorage.removeItem('store_task_view.task_view.taskview:calendar:view'))
+    await openCalendar(page, projectId)
+    await expect(page.getByTestId('calendar-view-hours')).toHaveAttribute('aria-pressed', 'true')
+
+    await page.getByTestId('calendar-view-list').click()
+    await openCalendar(page, projectId)
+    await expect(page.getByTestId('calendar-view-list')).toHaveAttribute('aria-pressed', 'true')
+    await page.evaluate(() => localStorage.removeItem('store_task_view.task_view.taskview:calendar:view'))
+  })
+
   test('explains how to add tasks when nothing is scheduled', async ({ page }) => {
     const projectId = await createProjectViaApi(page, `Calendar ${Date.now()}`)
     await createTaskViaApi(page, { goalId: projectId, description: 'No date yet' })

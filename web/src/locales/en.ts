@@ -371,6 +371,10 @@ export default {
       anyAssignee: 'All assignees',
       noAssignee: 'No assignee',
       findAssignee: 'Find an assignee',
+      list: 'List',
+      anyList: 'All lists',
+      noList: 'No list',
+      findList: 'Find a list',
     },
     add: {
       title: 'New task',

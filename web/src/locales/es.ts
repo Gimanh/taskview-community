@@ -357,6 +357,10 @@ export default {
       anyAssignee: 'Todos los responsables',
       noAssignee: 'Sin responsable',
       findAssignee: 'Buscar responsable',
+      list: 'Lista',
+      anyList: 'Todas las listas',
+      noList: 'Sin lista',
+      findList: 'Buscar lista',
     },
     add: {
       title: 'Nueva tarea',

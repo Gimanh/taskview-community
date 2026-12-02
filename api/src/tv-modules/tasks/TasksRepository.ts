@@ -670,6 +670,15 @@ export class TasksRepository {
             conditions.push(or(...assigneeMatches)!);
         }
 
+        if (data.filters?.lists?.length) {
+            const listIds = data.filters.lists.filter((id) => id !== 0);
+            const listMatches = [
+                ...(listIds.length ? [inArray(TasksSchema.goalListId, listIds)] : []),
+                ...(data.filters.lists.includes(0) ? [isNull(TasksSchema.goalListId)] : []),
+            ];
+            conditions.push(or(...listMatches)!);
+        }
+
         if (data.filters?.statuses?.length) {
             const statusIds = data.filters.statuses.filter((id) => id !== 0);
             const statusMatches = [

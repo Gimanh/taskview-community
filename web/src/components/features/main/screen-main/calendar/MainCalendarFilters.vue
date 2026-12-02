@@ -6,7 +6,7 @@
     multiple
     size="sm"
     :placeholder="t('calendar.main.allProjects')"
-    :search-input="{ placeholder: t('calendar.main.findProject') }"
+    :search-input="{ placeholder: t('calendar.main.findProject'), autofocus: false }"
     class="w-48 shrink-0"
     data-testid="main-calendar-filter-projects"
   >

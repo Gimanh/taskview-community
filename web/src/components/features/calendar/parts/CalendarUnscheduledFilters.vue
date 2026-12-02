@@ -1,6 +1,6 @@
 <template>
   <UPopover
-    v-if="canViewAssignedUsersToTask || canViewTaskPriority"
+    v-if="canViewAssignedUsersToTask || canViewTaskPriority || hasLists"
     :content="{ align: 'end' }"
   >
     <UChip
@@ -31,9 +31,25 @@
             multiple
             value-key="value"
             :placeholder="t('calendar.unscheduled.anyAssignee')"
-            :search-input="{ placeholder: t('calendar.unscheduled.findAssignee') }"
+            :search-input="{ placeholder: t('calendar.unscheduled.findAssignee'), autofocus: false }"
             class="w-full"
             data-testid="calendar-unscheduled-filter-assignees"
+          />
+        </UFormField>
+
+        <UFormField
+          v-if="hasLists"
+          :label="t('calendar.unscheduled.list')"
+        >
+          <USelectMenu
+            v-model="lists"
+            :items="listOptions"
+            multiple
+            value-key="value"
+            :placeholder="t('calendar.unscheduled.anyList')"
+            :search-input="{ placeholder: t('calendar.unscheduled.findList'), autofocus: false }"
+            class="w-full"
+            data-testid="calendar-unscheduled-filter-lists"
           />
         </UFormField>
 
@@ -79,10 +95,12 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useCollaborationStore } from '@/stores/collaboration.store'
+import { useCalendarUnscheduledLists } from '@/composables/useCalendarUnscheduledLists'
 import { useGoalPermissions } from '@/composables/useGoalPermissions'
 import { usePriorityOptions } from '@/composables/usePriorityOptions'
 import {
   NO_ASSIGNEE,
+  NO_LIST,
   NO_PRIORITY,
   useCalendarUnscheduledFilters,
   type UnscheduledPriorityFilter,
@@ -94,7 +112,15 @@ const { t } = useI18n()
 const collaborationStore = useCollaborationStore()
 const { canViewTaskPriority, canViewAssignedUsersToTask } = useGoalPermissions()
 const { options } = usePriorityOptions()
-const { assignees, priorities, isFiltered, reset } = useCalendarUnscheduledFilters()
+const { lists: projectLists } = useCalendarUnscheduledLists()
+const { assignees, priorities, lists, isFiltered, reset } = useCalendarUnscheduledFilters()
+
+const hasLists = computed(() => projectLists.value.length > 0)
+
+const listOptions = computed(() => [
+  { label: t('calendar.unscheduled.noList'), value: NO_LIST, icon: 'i-lucide-circle-slash' },
+  ...projectLists.value.map((list) => ({ label: list.name, value: list.id, icon: 'i-lucide-list' })),
+])
 
 const assigneeOptions = computed(() => [
   { label: t('calendar.unscheduled.noAssignee'), value: NO_ASSIGNEE, icon: 'i-lucide-user-x' },

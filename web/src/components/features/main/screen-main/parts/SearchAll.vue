@@ -68,7 +68,8 @@
 <script lang="ts" setup>
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { refDebounced, useLocalStorage } from '@vueuse/core'
+import { refDebounced } from '@vueuse/core'
+import { useLsRef } from '@/composables/useLsRef'
 import MainScreenAddTaskDialog from './MainScreenAddTaskDialog.vue'
 import SearchAllTaskItem from './SearchAllTaskItem.vue'
 import { useBaseScreenStore } from '@/stores/base-screen.store'
@@ -83,7 +84,7 @@ const loading = ref(false)
 const isOpen = ref(false)
 const baseScreenStore = useBaseScreenStore()
 const tasks = ref<BaseScreenSearchTask[]>([])
-const includeCompleted = useLocalStorage('tv-search-include-completed', true)
+const includeCompleted = useLsRef('taskview:search:includeCompleted', true)
 const addTaskDialogModel = ref(false)
 
 watch([searchTermDebounced, includeCompleted], async ([term, completed]) => {

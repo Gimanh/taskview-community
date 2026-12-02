@@ -357,6 +357,10 @@ export default {
       anyAssignee: 'Alle Zuständigen',
       noAssignee: 'Ohne Zuständige',
       findAssignee: 'Zuständige suchen',
+      list: 'Liste',
+      anyList: 'Alle Listen',
+      noList: 'Ohne Liste',
+      findList: 'Liste suchen',
     },
     add: {
       title: 'Neue Aufgabe',

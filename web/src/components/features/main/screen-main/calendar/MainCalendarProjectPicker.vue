@@ -5,7 +5,7 @@
     value-key="value"
     size="sm"
     :placeholder="t('calendar.main.pickProject')"
-    :search-input="{ placeholder: t('calendar.main.findProject') }"
+    :search-input="{ placeholder: t('calendar.main.findProject'), autofocus: false }"
     class="w-full"
     data-testid="main-calendar-plan-project"
   >
