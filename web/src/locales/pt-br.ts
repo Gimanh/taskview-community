@@ -620,6 +620,8 @@ export default {
     noteFullscreen: 'Tela cheia',
     noteCodeLanguage: 'Linguagem do código',
     noteCodePlainText: 'Texto simples',
+    noteCodeAuto: 'Automático',
+    noteCodeAutoDetected: 'Automático: {language}',
     noteImageUploading: 'Enviando imagem…',
     noteImageUnavailable: 'Imagem indisponível',
     noteImageOpen: 'Abrir em tamanho real',

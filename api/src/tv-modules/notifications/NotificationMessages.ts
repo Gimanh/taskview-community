@@ -1,4 +1,4 @@
-import type { NotificationMessage } from './types';
+import type { NotificationMessage, StartMessageArgs } from './types';
 import { parseUtcTime } from './utils';
 
 export class NotificationMessages {
@@ -20,6 +20,20 @@ export class NotificationMessages {
         }
 
         return { title, body: `Deadline: ${endDate}` };
+    }
+
+    static start({ description, startDate, startTime, timezone }: StartMessageArgs): NotificationMessage {
+        const title = description ? `Task: ${description}` : 'Task start';
+        const start = parseUtcTime(startDate, startTime);
+        if (!start) return { title, body: `Starts: ${startDate}` };
+
+        const formatted = start.toLocaleString('en-US', {
+            timeZone: timezone,
+            month: 'short', day: 'numeric',
+            hour: '2-digit', minute: '2-digit',
+            hour12: false,
+        });
+        return { title, body: `Starts: ${formatted}` };
     }
 
     static assign(taskDescription: string | null, assignedByName: string): NotificationMessage {

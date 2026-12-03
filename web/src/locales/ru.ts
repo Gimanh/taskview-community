@@ -587,6 +587,8 @@ export default {
     noteFullscreen: 'На весь экран',
     noteCodeLanguage: 'Язык кода',
     noteCodePlainText: 'Простой текст',
+    noteCodeAuto: 'Авто',
+    noteCodeAutoDetected: 'Авто: {language}',
     noteImageUploading: 'Загружается изображение…',
     noteImageUnavailable: 'Изображение недоступно',
     noteImageOpen: 'Открыть в полном размере',

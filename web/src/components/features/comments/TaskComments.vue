@@ -85,7 +85,7 @@
       v-if="canAddComments"
       ref="composer"
       :key="editorKey"
-      class="mt-4"
+      class="mt-4 max-lg:-mx-[13px] max-lg:-mb-[13px] max-lg:rounded-[15px]"
       :task-id="taskId"
       :goal-id="goalId"
       :initial-body="target?.type === 'edit' ? target.comment.body : undefined"

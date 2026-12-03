@@ -199,7 +199,7 @@ async function trySubmit() {
 .comment-editor :deep(.tiptap) {
   padding: 0.5rem 0.75rem;
   outline: none;
-  font-size: 0.875rem;
+  font-size: 1rem;
 }
 
 .comment-editor :deep(.tiptap p.is-editor-empty:first-child::before) {

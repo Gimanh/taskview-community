@@ -607,6 +607,8 @@ export default {
     noteFullscreen: 'Pantalla completa',
     noteCodeLanguage: 'Lenguaje del código',
     noteCodePlainText: 'Texto sin formato',
+    noteCodeAuto: 'Automático',
+    noteCodeAutoDetected: 'Automático: {language}',
     noteImageUploading: 'Subiendo imagen…',
     noteImageUnavailable: 'Imagen no disponible',
     noteImageOpen: 'Abrir a tamaño completo',

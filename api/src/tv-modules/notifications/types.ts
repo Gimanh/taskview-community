@@ -124,6 +124,8 @@ export interface TaskWithDeadline {
     goalId: number;
     goalListId: number | null;
     owner: number | null;
+    startDate: string | null;
+    startTime: string | null;
     endDate: string | null;
     endTime: string | null;
 }
@@ -132,6 +134,41 @@ export interface DeadlineRecipient {
     userId: number;
     email: string;
 }
+
+export type StartJobData = {
+    taskId: number;
+    description: string;
+    goalId: number;
+    goalListId: number | null;
+    organizationId: number | null;
+    startDate: string;
+    startTime: string;
+};
+
+export type TaskSchedule = Pick<TaskWithDeadline, 'startDate' | 'startTime' | 'endDate' | 'endTime'>;
+
+export type StartMomentArgs = {
+    task: TaskSchedule;
+    now: Date;
+};
+
+export type StartMessageArgs = {
+    description: string | null;
+    startDate: string;
+    startTime: string;
+    timezone: string;
+};
+
+export type ScheduledDeliveryArgs = {
+    taskId: number;
+    goalId: number;
+    goalListId: number | null;
+    organizationId: number | null;
+    description: string;
+    recipients: DeadlineRecipient[];
+    buildMessage: (description: string | null) => NotificationMessage;
+};
+
 export type NotificationEmailJobData = {
     notificationId: number;
     goalId: number;

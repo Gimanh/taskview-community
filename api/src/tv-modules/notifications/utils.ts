@@ -1,3 +1,5 @@
+import type { StartMomentArgs } from './types';
+
 /**
  * Parse UTC time string (HH:mm:ss) with date into a Date object
  */
@@ -5,6 +7,25 @@ export function parseUtcTime(dateStr: string, timeStr: string): Date | null {
     const match = timeStr.match(/^(\d{2}):(\d{2})/);
     if (!match) return null;
     return new Date(`${dateStr}T${match[1]}:${match[2]}:00Z`);
+}
+
+/**
+ * The moment a start notification should fire, or null when none is due:
+ * the task has no start time, the start has already passed, or it coincides
+ * with the deadline (one notification covers both).
+ */
+export function resolveStartMoment({ task, now }: StartMomentArgs): Date | null {
+    if (!task.startDate || !task.startTime) return null;
+
+    const start = parseUtcTime(task.startDate, task.startTime);
+    if (!start || Number.isNaN(start.getTime()) || start <= now) return null;
+
+    if (task.endDate && task.endTime) {
+        const deadline = parseUtcTime(task.endDate, task.endTime);
+        if (deadline && deadline.getTime() === start.getTime()) return null;
+    }
+
+    return start;
 }
 
 /**

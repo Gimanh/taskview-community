@@ -37,21 +37,29 @@ const { t } = useI18n()
 const stored = computed<string | null>(() => props.node.attrs.language || null)
 
 const selected = computed(() => {
-  if (!stored.value) return NoteCodeHighlighter.PLAIN
+  if (!stored.value) return NoteCodeHighlighter.AUTO
   return noteCodeHighlighter.find(stored.value)?.id ?? stored.value
+})
+
+const autoLabel = computed(() => {
+  const detected = stored.value ? null : noteCodeHighlighter.detect(props.node.textContent)?.language
+  const language = detected ? noteCodeHighlighter.find(detected)?.label : null
+  return language ? t('tasks.noteCodeAutoDetected', { language }) : t('tasks.noteCodeAuto')
 })
 
 const options = computed<NoteCodeLanguageOption[]>(() => {
   const known = NoteCodeHighlighter.LANGUAGES.map((language) => ({ value: language.id, label: language.label }))
+  const auto = { value: NoteCodeHighlighter.AUTO, label: autoLabel.value }
   const plain = { value: NoteCodeHighlighter.PLAIN, label: t('tasks.noteCodePlainText') }
-  const unknown = known.some((option) => option.value === selected.value) || selected.value === NoteCodeHighlighter.PLAIN
+  const listed = [auto, plain, ...known]
+  const unknown = listed.some((option) => option.value === selected.value)
     ? []
     : [{ value: selected.value, label: selected.value }]
-  return [plain, ...known, ...unknown]
+  return [...listed, ...unknown]
 })
 
 function choose(value: string) {
-  props.updateAttributes({ language: value === NoteCodeHighlighter.PLAIN ? null : value })
+  props.updateAttributes({ language: value === NoteCodeHighlighter.AUTO ? null : value })
 }
 </script>
 

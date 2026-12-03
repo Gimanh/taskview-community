@@ -621,6 +621,8 @@ export default {
     noteFullscreen: 'Full screen',
     noteCodeLanguage: 'Code language',
     noteCodePlainText: 'Plain text',
+    noteCodeAuto: 'Auto',
+    noteCodeAutoDetected: 'Auto: {language}',
     noteImageUploading: 'Uploading image…',
     noteImageUnavailable: 'Image unavailable',
     noteImageOpen: 'Open full size',
