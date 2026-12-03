@@ -6,7 +6,11 @@ import type {
   GoalItem,
 } from 'taskview-api'
 import { $tvApi } from '@/plugins/axios'
-import type { CollaborationStore } from '@/types/collaboration.types'
+import type {
+  CollaborationInviteWithRolesArgs,
+  CollaborationInviteWithRolesResult,
+  CollaborationStore,
+} from '@/types/collaboration.types'
 import { useOrganizationStore } from './organization.store'
 
 export const useCollaborationStore = defineStore('collaboration', {
@@ -51,6 +55,19 @@ export const useCollaborationStore = defineStore('collaboration', {
       this.users.push(result)
       this.allUsers.push(result)
       return true
+    },
+
+    /** Invites a person into any project, not only the one open in the collaboration section, and gives them roles. */
+    async inviteUserWithRoles(data: CollaborationInviteWithRolesArgs): Promise<CollaborationInviteWithRolesResult> {
+      const user = await $tvApi.collaboration.inviteUserToGoal({ goalId: data.goalId, email: data.email })
+      if (!user) return 'failed'
+      const roles = data.roles.length
+        ? await $tvApi.collaboration.toggleUserRoles({ userId: user.id, goalId: data.goalId, roles: data.roles })
+        : []
+      if (roles) user.roles = roles
+      this.allUsers.push(user)
+      if (this.users.some((member) => member.goalId === data.goalId)) this.users.push(user)
+      return roles ? 'invited' : 'rolesFailed'
     },
 
     async deleteUserFromCollaboration(data: CollaborationArgDeleteUser): Promise<void> {

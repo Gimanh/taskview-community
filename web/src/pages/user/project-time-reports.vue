@@ -1,7 +1,11 @@
 <template>
   <UDashboardPanel id="project-time-reports">
     <template #header>
-      <UDashboardNavbar :title="t('timeTracking.reports.title')" />
+      <UDashboardNavbar :title="t('timeTracking.reports.title')">
+        <template #right>
+          <TimeReportsInviteButton :projects="visibleProjects" />
+        </template>
+      </UDashboardNavbar>
     </template>
     <template #body>
       <TimeReportsNoPermission v-if="projectId !== null && !canViewReports" />
@@ -26,6 +30,7 @@ import { useOrganizationStore } from '@/stores/organization.store'
 import { useGoalsStore } from '@/stores/goals.store'
 import TimeReportsLayout from '@/components/features/time-reports/TimeReportsLayout.vue'
 import TimeReportsNoPermission from '@/components/features/time-reports/TimeReportsNoPermission.vue'
+import TimeReportsInviteButton from '@/components/features/time-reports/parts/TimeReportsInviteButton.vue'
 
 const { t } = useI18n()
 const route = useRoute()

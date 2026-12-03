@@ -20,7 +20,8 @@ async function addTaskProjectLabels(page: Page): Promise<string[]> {
   await expect(options.first()).toBeVisible()
   const labels = (await options.allTextContents()).map((label) => label.trim())
   await page.keyboard.press('Escape')
-  await page.keyboard.press('Escape')
+  await expect(options.first()).toBeHidden()
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
   await expect(page.getByTestId('main-add-task-input')).toBeHidden()
   return labels
 }
