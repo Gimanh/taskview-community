@@ -38,25 +38,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useGoalsStore } from '@/stores/goals.store'
-import { useInbox } from '@/composables/useInbox'
 import { useMainCalendarFilters } from '@/composables/useCalendarRouteState'
-import { projectColor } from '@/helpers/color'
+import { useProjectOptions } from '@/composables/useProjectOptions'
 import ProjectMarkerIcon from '@/components/features/projects/parts/ProjectMarkerIcon.vue'
 
 const { t } = useI18n()
-const goalsStore = useGoalsStore()
-const { isOwnInbox } = useInbox()
 const { projects, hideWeekends, isFiltered, reset } = useMainCalendarFilters()
-
-const projectItems = computed(() => goalsStore.goals
-  .filter((goal) => !goal.archive)
-  .map((goal) => ({
-    value: goal.id,
-    label: isOwnInbox(goal) ? t('projects.inbox') : goal.name,
-    color: isOwnInbox(goal) ? null : projectColor(goal),
-    inbox: isOwnInbox(goal),
-  })))
+const projectItems = useProjectOptions()
 </script>
