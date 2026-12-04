@@ -163,6 +163,15 @@ export async function createTaskViaApi(page: Page, task: { goalId: number; descr
   return (await response.json()).response.id as number
 }
 
+/** A task as the API returns it, or null when it does not exist (any more). */
+export async function getTaskViaApi(page: Page, taskId: number): Promise<Record<string, unknown> | null> {
+  const token = await apiToken(page)
+  const response = await page.request.get(`${API_URL}/module/tasks/${taskId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return response.ok() ? ((await response.json()).response ?? null) : null
+}
+
 export async function createTagViaApi(page: Page, tag: { goalId: number; name: string; color: string }): Promise<number> {
   const token = await apiToken(page)
   const response = await page.request.post(`${API_URL}/module/tags`, {

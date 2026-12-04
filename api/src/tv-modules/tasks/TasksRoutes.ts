@@ -68,6 +68,12 @@ export default class TasksRoutes implements Routable {
         this.router.post('/move', [IsLoggedIn], this.tasksController.moveToProject);
 
         /**
+         * One operation over many tasks. Permissions are checked per task inside the runner: a task the user
+         * may not change is skipped, the rest are processed.
+         */
+        this.router.post('/bulk', [IsLoggedIn], this.tasksController.bulk);
+
+        /**
          * Fetch task history
          */
         this.router.get('/:taskId/history', [IsLoggedIn, CanFetchTaskHistory], this.tasksController.fetchTaskHistory);

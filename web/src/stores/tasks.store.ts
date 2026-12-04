@@ -15,6 +15,7 @@ import {
   type TaskArgMoveToProject,
   type TaskResponseMovePreview,
   type TaskResponseMoveToProject,
+  type TaskResponseBulk,
 } from 'taskview-api'
 import { $tvApi } from '@/plugins/axios'
 import { DEFAULT_ID } from '@/types/app.types'
@@ -682,6 +683,21 @@ export const useTasksStore = defineStore('tasks', {
         return
       }
       if (this.isInCurrentView(task)) this.insertRecurrenceInstance(task)
+    },
+
+    applyBulkResult(result: TaskResponseBulk) {
+      for (const task of result.updated) {
+        this.applyRemoteTask({ task, created: false })
+        if (!task.parentId && this.leftCurrentView(task)) this.removeTaskLocally(task.id)
+      }
+      for (const taskId of result.deleted) this.removeTaskLocally(taskId)
+    },
+
+    leftCurrentView(task: Task): boolean {
+      const rules = this.fetchRules
+      if (!!rules.showCompleted !== !!task.complete) return true
+      const listId = Number(rules.currentListId)
+      return listId !== ALL_TASKS_LIST_ID && listId !== DEFAULT_ID && listId !== task.goalListId
     },
 
     insertRecurrenceInstance(task: Task) {

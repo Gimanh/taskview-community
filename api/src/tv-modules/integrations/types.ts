@@ -133,3 +133,8 @@ export type IntegrationPublic = Pick<
     IntegrationsSchemaTypeForSelect,
     'id' | 'provider' | 'repoFullName' | 'repoExternalId' | 'projectId' | 'isActive' | 'createdAt' | 'updatedAt'
 >;
+
+export type IntegrationsTasksCompleteArgs = {
+    taskIds: number[];
+    complete: boolean;
+};

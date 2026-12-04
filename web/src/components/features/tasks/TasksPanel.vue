@@ -27,6 +27,11 @@
         class="shrink-0 mb-2"
       />
 
+      <TaskBulkBar
+        v-if="bulk.active && canViewTasks"
+        class="shrink-0 mb-2"
+      />
+
       <!-- Empty state -->
       <div
         v-if="tasks.length === 0"
@@ -54,7 +59,10 @@
             v-for="task in tasks"
             :key="task.id"
             :task="task"
+            :selectable="bulk.active"
+            :selected="bulk.selected.has(task.id)"
             @toggle="toggleTask"
+            @select="bulk.toggle(task.id)"
           />
         </div>
       </UScrollArea>
@@ -81,6 +89,8 @@ import { useUiPreferencesStore } from '@/stores/uiPreferences.store'
 import { ALL_TASKS_LIST_ID, type Task } from 'taskview-api'
 import TaskItem from '@/components/features/tasks/parts/TaskItem.vue'
 import TasksToolbar from '@/components/features/tasks/parts/TasksToolbar.vue'
+import TaskBulkBar from '@/components/features/tasks/bulk/TaskBulkBar.vue'
+import { useTaskBulkStore } from '@/stores/task-bulk.store'
 import { useGoalPermissions } from '@/composables/useGoalPermissions'
 
 const { t } = useI18n()
@@ -89,6 +99,7 @@ const toast = useToast()
 const { canViewTasks } = useGoalPermissions()
 const tasksStore = useTasksStore()
 const uiPrefs = useUiPreferencesStore()
+const bulk = useTaskBulkStore()
 const { tasks, loading, fetchRules } = storeToRefs(tasksStore)
 
 const scrollAreaRef = useTemplateRef('scrollAreaRef')
@@ -109,6 +120,7 @@ watch(
     prevProjectId.value = numProjectId
     prevListId.value = numListId
 
+    bulk.stop()
     tasksStore.resetTasks()
     await uiPrefs.ensureLoaded()
     if (prevProjectId.value !== numProjectId || prevListId.value !== numListId) return

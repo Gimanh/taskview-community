@@ -21,6 +21,7 @@ import {
     type IntegrationsArgToggle,
     type OAuthStatePayload,
     type RepoItemForClient,
+    type IntegrationsTasksCompleteArgs,
     type VerifyOAuthStateArgs,
 } from './types';
 import { randomBytes } from 'crypto';
@@ -381,6 +382,22 @@ export class IntegrationsManager {
 
         $logger.debug({ integrationId, created, updatedExisting: existingMappings.length, totalIssuesFetched: newItems.length + existingMappings.length }, '[integrations] syncIssues completed');
         return created;
+    }
+
+    /**
+     * Completion of many tasks at once: only the tasks linked to an issue reach the provider, one after another.
+     * Meant to run after the response is sent, so it never throws.
+     */
+    async syncTasksCompleteChanged(args: IntegrationsTasksCompleteArgs): Promise<void> {
+        try {
+            for (const taskId of await this.repository.fetchMappedTaskIds(args.taskIds)) {
+                await this.onTaskCompleteChanged(taskId, args.complete).catch((error) => {
+                    $logger.error(error, `[integrations] bulk completion sync failed for task ${taskId}`);
+                });
+            }
+        } catch (error) {
+            $logger.error(error, '[integrations] bulk completion sync failed');
+        }
     }
 
     async onTaskCompleteChanged(taskId: number, complete: boolean): Promise<boolean> {
