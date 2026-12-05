@@ -5,6 +5,7 @@ import { handleRecurrenceInstanceCreated } from './recurrence'
 import { handleFilesChanged } from './files'
 import { handleTagsChanged } from './tags'
 import { handleTasksChanged } from './tasks'
+import { handleCommentsChanged } from './comments'
 import { handleImportFinished, handleImportProgress } from './import'
 import {
   handleTimeEntryCreated,
@@ -26,6 +27,7 @@ export const eventHandlers: { [K in keyof RealtimeEventMap]: RealtimeHandler<K> 
   'files.changed': handleFilesChanged,
   'tags.changed': handleTagsChanged,
   'tasks.changed': handleTasksChanged,
+  'comments.changed': handleCommentsChanged,
   'import.progress': handleImportProgress,
   'import.finished': handleImportFinished,
 }

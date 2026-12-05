@@ -195,3 +195,6 @@ private-bin.pem
 TaskView.lic
 # files integration tests (local provider)
 .test-data
+
+# Local file storage of the dev server (FILE_STORAGE_LOCAL_DIR=./data/files)
+data/

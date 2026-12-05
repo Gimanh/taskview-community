@@ -64,6 +64,7 @@ export function usePushNotifications() {
             listId: data.goalListId || ALL_TASKS_LIST_ID,
             taskId: data.taskId,
           },
+          query: data.commentId ? { comment: data.commentId } : undefined,
         })
       }
     })

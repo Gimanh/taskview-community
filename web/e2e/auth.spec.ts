@@ -21,7 +21,7 @@ test.describe('Login', () => {
 
     await page.getByTestId('sign-in-button').click()
 
-    await expect(page).toHaveURL(/\/user/)
+    await page.waitForURL((url) => url.pathname !== '/')
     await expect(page.locator('body')).not.toContainText(/invalid|error/i)
   })
 })

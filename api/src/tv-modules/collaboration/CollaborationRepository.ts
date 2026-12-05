@@ -15,6 +15,7 @@ import type {
     CollaborationArgAddUser,
     CollaborationArgDeleteUser,
     CollaborationArgToggleUserRoles,
+    CollaborationMembersOfGoalArgs,
 } from './collaboration.server.types';
 import type { CollaborationUserInDb, DeleteUserArg, FetchUsersForGoal } from './collaboration.types';
 
@@ -394,5 +395,21 @@ export class CollaborationRepository {
                 )
         );
         return !!result && result.length > 0;
+    }
+
+    async membersOfGoal(args: CollaborationMembersOfGoalArgs): Promise<Set<number>> {
+        if (args.userIds.length === 0) return new Set();
+        const rows = await callWithCatch(() =>
+            this.db.dbDrizzle
+                .select({ userId: CollaborationUsersToGoalsSchema.userId })
+                .from(CollaborationUsersToGoalsSchema)
+                .where(
+                    and(
+                        eq(CollaborationUsersToGoalsSchema.goalId, args.goalId),
+                        inArray(CollaborationUsersToGoalsSchema.userId, args.userIds)
+                    )
+                )
+        );
+        return new Set((rows ?? []).map((row) => row.userId));
     }
 }

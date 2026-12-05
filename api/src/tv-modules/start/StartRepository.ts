@@ -1,11 +1,11 @@
-import { and, count, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, lte, notExists, or, sql } from 'drizzle-orm';
-import { CollaborationUsersSchema, GoalsSchema, GoalsListSchema, TasksAssigneeSchema, TasksSchema, TasksToTagsSchema, type TasksSchemaTypeForSelect } from 'taskview-db-schemas';
+import { and, asc, count, desc, eq, exists, gte, ilike, inArray, isNotNull, isNull, lt, lte, ne, notExists, or, sql } from 'drizzle-orm';
+import { CollaborationUsersSchema, CommentsSchema, GoalsSchema, GoalsListSchema, TasksAssigneeSchema, TasksSchema, TasksToTagsSchema, type TasksSchemaTypeForSelect } from 'taskview-db-schemas';
 import type { AppUser } from '../../core/AppUser';
 import { Database } from '../../modules/db';
 import { $logger } from '../../modules/logget';
 import type { TaskItemInDb } from '../../types/tasks.types';
 import { logError } from '../../utils/api';
-import { callWithCatch } from '../../utils/helpers';
+import { callWithCatch, escapeLike } from '../../utils/helpers';
 import { TaskItemForClient } from '../tasks/TaskItemForClient';
 import type {
     AssigneesForTaskFromDb,
@@ -17,6 +17,7 @@ import type {
     FetchDashboardTasksByIdArgs,
     FetchTasksInPeriodArgs,
     SearchTaskArgs,
+    SearchTaskDecisionRow,
     SearchTaskResult,
     StartDashboardAssignee,
     StartDashboardAttentionCandidate,
@@ -591,9 +592,9 @@ export class StartRepository {
         const searchCondition = idMatch
             ? eq(TasksSchema.id, Number(idMatch[1]))
             : and(
-                eq(TasksSchema.complete, false),
+                args.includeCompleted ? undefined : eq(TasksSchema.complete, false),
                 isNull(TasksSchema.parentId),
-                ilike(TasksSchema.description, `%${description}%`),
+                this.textCondition(args),
             );
 
         const result = await callWithCatch(() =>
@@ -601,6 +602,8 @@ export class StartRepository {
                 .select()
                 .from(TasksSchema)
                 .where(and(inArray(TasksSchema.goalId, args.goalsIds), searchCondition))
+                .orderBy(asc(TasksSchema.complete), desc(TasksSchema.dateComplete), desc(TasksSchema.id))
+                .limit(args.limit)
         );
 
         if (!result) {
@@ -613,6 +616,41 @@ export class StartRepository {
             assignedUsers: [],
             historyId: null,
             subtasks: [],
+            decisions: [],
+            decisionsTotal: 0,
         }));
+    }
+
+    async fetchTaskDecisions(taskIds: number[]): Promise<SearchTaskDecisionRow[]> {
+        if (taskIds.length === 0) return [];
+        return this.db.dbDrizzle
+            .select({ taskId: CommentsSchema.taskId, commentId: CommentsSchema.id, text: CommentsSchema.bodyText })
+            .from(CommentsSchema)
+            .where(and(
+                inArray(CommentsSchema.taskId, taskIds),
+                isNotNull(CommentsSchema.decidedAt),
+                isNull(CommentsSchema.deletedAt),
+                ne(CommentsSchema.bodyText, ''),
+            ))
+            .orderBy(desc(CommentsSchema.decidedAt), desc(CommentsSchema.id));
+    }
+
+    private textCondition(args: SearchTaskArgs) {
+        const pattern = `%${escapeLike(args.description.trim())}%`;
+        const inTitle = ilike(TasksSchema.description, pattern);
+        if (args.decisionGoalIds.length === 0) return inTitle;
+
+        const inDecision = exists(
+            this.db.dbDrizzle
+                .select({ id: CommentsSchema.id })
+                .from(CommentsSchema)
+                .where(and(
+                    eq(CommentsSchema.taskId, TasksSchema.id),
+                    isNotNull(CommentsSchema.decidedAt),
+                    isNull(CommentsSchema.deletedAt),
+                    ilike(CommentsSchema.bodyText, pattern),
+                ))
+        );
+        return or(inTitle, and(inArray(TasksSchema.goalId, args.decisionGoalIds), inDecision));
     }
 }

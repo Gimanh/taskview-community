@@ -1,13 +1,16 @@
 import { type } from 'arktype';
 import type { GoalsSchemaTypeForSelect } from 'taskview-db-schemas';
 import type { GoalPermissionsForClient } from '../../types/auth.types';
+import { TaskArkTypeDay } from '../tasks/tasks.server.types';
 
 const goalColorArkType = type(/^#[0-9a-fA-F]{6}$/).or('null');
+const goalDeadlineArkType = TaskArkTypeDay.or('null');
 
 export const GoalsArkTypeAdd = type({
     name: 'string',
     'description?': 'string | null',
     'color?': goalColorArkType,
+    'deadline?': goalDeadlineArkType,
     'organizationId?': 'number',
 });
 
@@ -20,6 +23,7 @@ export const GoalsArkTypeUpdate = type({
     'color?': goalColorArkType,
     "estimateUnit?": "'hours' | 'points'",
     'archive?': '0 | 1',
+    'deadline?': goalDeadlineArkType,
 });
 
 export type GoalsArgUpdate = typeof GoalsArkTypeUpdate.infer;

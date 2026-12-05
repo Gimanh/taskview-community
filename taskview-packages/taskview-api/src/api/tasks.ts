@@ -1,6 +1,6 @@
 import TvApiBase from "./base"
 import type { AppResponse } from "./base.types";
-import { type TaskArgAdd, type TaskResponseAdd, type TaskArgDelete, type TaskResponseDelete, type TaskArgUpdate, type TaskResponseUpdate, type TaskResponseFetchById, type TaskArgFetch, type TaskResponseFetch, type TaskArgToggleAssignee, type TaskResponseToggleAssignee, type TaskResponseFetchTaskHistory, type TaskResponseRecoveryTaskHistory, type TaskArgMoveToProject, type TaskResponseMovePreview, type TaskResponseMoveToProject } from "./tasks.api.types"
+import { type TaskArgAdd, type TaskResponseAdd, type TaskArgDelete, type TaskResponseDelete, type TaskArgUpdate, type TaskResponseUpdate, type TaskResponseFetchById, type TaskArgFetch, type TaskResponseFetch, type TaskArgToggleAssignee, type TaskResponseToggleAssignee, type TaskResponseFetchTaskHistory, type TaskResponseRecoveryTaskHistory, type TaskArgMoveToProject, type TaskResponseMovePreview, type TaskResponseMoveToProject, type TaskArgBulk, type TaskResponseBulk } from "./tasks.api.types"
 
 export default class TvTaskApi extends TvApiBase {
     protected moduleUrl = '/module/tasks';
@@ -83,6 +83,12 @@ export default class TvTaskApi extends TvApiBase {
     public async moveToProject(args: TaskArgMoveToProject) {
         return this.request(
             this.$axios.post<AppResponse<TaskResponseMoveToProject>>(`${this.moduleUrl}/move`, args)
+        );
+    }
+
+    public async bulk(args: TaskArgBulk) {
+        return this.request(
+            this.$axios.post<AppResponse<TaskResponseBulk>>(`${this.moduleUrl}/bulk`, args)
         );
     }
 }

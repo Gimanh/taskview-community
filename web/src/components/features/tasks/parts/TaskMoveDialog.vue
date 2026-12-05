@@ -72,7 +72,7 @@ import type { Task, TaskResponseMovePreview, TaskResponseMoveToProject } from 't
 import { useGoalsStore } from '@/stores/goals.store'
 import { useTasksStore } from '@/stores/tasks.store'
 import { useTaskView } from '@/composables/useTaskView'
-import { useInbox } from '@/composables/useInbox'
+import { useProjectOptions } from '@/composables/useProjectOptions'
 import { AllGoalPermissions } from '@/types/goals.types'
 import TaskMovePreview from './TaskMovePreview.vue'
 
@@ -88,7 +88,6 @@ const isOpen = defineModel<boolean>('open', { required: true })
 
 const { t } = useI18n()
 const goalsStore = useGoalsStore()
-const { isOwnInbox } = useInbox()
 const tasksStore = useTasksStore()
 const { isFullscreenModal } = useTaskView()
 
@@ -97,13 +96,12 @@ const preview = ref<TaskResponseMovePreview | null>(null)
 const previewLoading = ref(false)
 const moving = ref(false)
 
-const targets = computed(() => {
-  const sourceGoal = props.task ? goalsStore.goalMap.get(props.task.goalId) : undefined
-  return goalsStore.goals
-    .filter((g) => g.id !== props.task?.goalId && !g.archive && g.organizationId === sourceGoal?.organizationId)
-    .filter((g) => !!g.permissions[AllGoalPermissions.COMPONENT_CAN_ADD_TASKS])
-    .map((g) => ({ label: isOwnInbox(g) ? t('projects.inbox') : g.name, value: g.id }))
-})
+const sourceGoal = computed(() => (props.task ? goalsStore.goalMap.get(props.task.goalId) : undefined))
+
+const targets = useProjectOptions((project) =>
+  project.id !== props.task?.goalId
+  && project.organizationId === sourceGoal.value?.organizationId
+  && !!project.permissions[AllGoalPermissions.COMPONENT_CAN_ADD_TASKS])
 
 watch(isOpen, (open) => {
   if (open) return

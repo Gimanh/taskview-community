@@ -1,7 +1,5 @@
 import axios from 'axios';
-import fs from 'fs/promises';
 import type http from 'http';
-import { join } from 'path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import App from '../../../App';
 import { Database } from '../../../modules/db';
@@ -9,7 +7,6 @@ import { GoalPermissions } from '../../../types/auth.types';
 
 const port = 1811;
 const url = `http://localhost:${port}`;
-const MIGRATION_DIR = join(__dirname, '../../../migrations/taskview/sql/1.65.0');
 
 const LOGIN = 'test@mail.dest';
 const PASSWORD = 'user1!#Q';
@@ -48,13 +45,6 @@ describe('API token scope on organization-level surfaces', () => {
     }));
 
     beforeAll(async () => {
-        const db = Database.getInstance();
-        const client = await db.getClient();
-        for (const file of (await fs.readdir(MIGRATION_DIR)).sort()) {
-            await client.query(await fs.readFile(join(MIGRATION_DIR, file), 'utf-8'));
-        }
-        client.release();
-
         server = new App(port).listen();
 
         const login = await api.post('/module/auth/login', { login: LOGIN, password: PASSWORD });

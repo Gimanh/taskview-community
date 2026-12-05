@@ -63,6 +63,7 @@ export class FCMProvider implements NotificationProvider {
                 goalListId: meta.goalListId ? String(meta.goalListId) : '',
                 organizationId: meta.organizationId ? String(meta.organizationId) : '',
                 notificationId: String(notification.id),
+                commentId: notification.commentId ? String(notification.commentId) : '',
             },
             android: {
                 priority: 'high',

@@ -182,6 +182,8 @@ there is no browser to complete an authorization flow.
 
 **Files** — `list_files`, `get_file`, `get_file_download_url`, `attach_files_to_task`, `detach_file_from_task`, `rename_file`, `delete_file` (metadata and short-lived download links for existing attachments; uploading goes through the app)
 
+**Comments** — `list_comments`, `get_comment`, `add_comment`, `update_comment`, `delete_comment`, `list_pinned_comments`, `set_comment_pinned`, `list_comment_decisions`, `set_comment_decision`, `get_comment_task_state`, `set_comment_task_state`, `list_comment_mentionable`, `get_comments_config` (task discussions with replies, mentions, pins and decisions)
+
 ## How it works
 
 The MCP server uses the `taskview-api` client under the hood. Every tool call goes through the full API stack — authentication, permission checks, and validation. The MCP process itself is stateless; your token never leaves your machine except in `Authorization: Bearer ...` headers to your TaskView API server.

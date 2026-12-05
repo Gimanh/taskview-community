@@ -1,14 +1,23 @@
 <template>
   <div
     class="group flex flex-col gap-3 p-3.5 rounded-2xl hover:bg-elevated bg-accented/20 transition-colors cursor-pointer"
+    :class="{ 'ring-2 ring-primary/60 bg-elevated': selectable && selected }"
     :data-testid="`task-item-${task.id}`"
+    :data-selected="selectable ? selected : undefined"
     data-tour="task-item"
-    @click="handleOpenTask"
+    @click="handleClick"
     @contextmenu="handleContextMenu"
   >
     <div class="flex items-center gap-3">
       <div class="self-start mt-0.5 flex flex-col items-center gap-2">
         <UCheckbox
+          v-if="selectable"
+          :model-value="selected"
+          class="pointer-events-none"
+          tabindex="-1"
+        />
+        <UCheckbox
+          v-else
           :disabled="!canEditTaskStatus"
           :model-value="localComplete"
           @click.stop.prevent
@@ -169,7 +178,7 @@
       </div>
 
       <UButton
-        v-if="showActions"
+        v-if="showActions && !selectable"
         icon="i-lucide-ellipsis-vertical"
         :aria-label="t('tasks.actions')"
         :data-testid="`task-menu-trigger-${task.id}`"
@@ -207,11 +216,15 @@ const props = defineProps<{
   ui?: {
     additionalInfo?: string
   }
+  /** bulk mode: a click selects the task instead of opening it */
+  selectable?: boolean
+  selected?: boolean
 }>()
 
 const emit = defineEmits<{
   click: [taskId: number]
   toggle: [task: Task]
+  select: [task: Task]
 }>()
 const goalsStore = useGoalsStore()
 const canEditTaskStatus = computed(() => {
@@ -232,7 +245,11 @@ function handleToggle() {
   }, TOGGLE_DELAY)
 }
 
-function handleOpenTask() {
+function handleClick() {
+  if (props.selectable) {
+    emit('select', props.task)
+    return
+  }
   openTask(props.task.id)
 }
 
@@ -247,7 +264,7 @@ function handleMenuButton(event: MouseEvent) {
 
 // Touch long-press also fires contextmenu; keep it for drag on kanban
 function handleContextMenu(event: MouseEvent) {
-  if (!showActions.value || !window.matchMedia('(pointer: fine)').matches) return
+  if (props.selectable || !showActions.value || !window.matchMedia('(pointer: fine)').matches) return
   event.preventDefault()
   openMenu({ task: props.task, point: { x: event.clientX, y: event.clientY } })
 }

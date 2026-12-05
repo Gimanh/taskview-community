@@ -1,4 +1,4 @@
-import { and, eq, ne, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, isNull, sql } from 'drizzle-orm';
 import { GoalsSchema, IntegrationsSchema, IntegrationTaskMapSchema, OrganizationsSchema, TasksSchema, UsersSchema, type IntegrationsSchemaTypeForSelect, type IntegrationTaskMapSchemaTypeForSelect } from 'taskview-db-schemas';
 import { Database } from '../../modules/db';
 import { callWithCatch } from '../../utils/helpers';
@@ -219,6 +219,18 @@ export class IntegrationsRepository {
         );
         if (!result || result.length === 0) return undefined;
         return result[0];
+    }
+
+    /** Which of the given tasks are linked to an issue of an integration, in one query. */
+    async fetchMappedTaskIds(taskIds: number[]): Promise<number[]> {
+        if (taskIds.length === 0) return [];
+        const rows = await callWithCatch(() =>
+            this.db.dbDrizzle
+                .select({ taskId: IntegrationTaskMapSchema.taskId })
+                .from(IntegrationTaskMapSchema)
+                .where(inArray(IntegrationTaskMapSchema.taskId, taskIds))
+        );
+        return (rows ?? []).map((row) => row.taskId);
     }
 
     async fetchMappingByTaskId(taskId: number): Promise<(IntegrationTaskMapSchemaTypeForSelect & { integration: IntegrationsSchemaTypeForSelect }) | undefined> {

@@ -287,6 +287,21 @@ export class TasksRepository {
         return result ?? [];
     }
 
+    async fetchSubtasksForTasks(taskIds: number[]): Promise<Map<number, TasksSchemaTypeForSelect[]>> {
+        const byParent = new Map<number, TasksSchemaTypeForSelect[]>();
+        if (taskIds.length === 0) return byParent;
+        const rows = await callWithCatch(() =>
+            this.db.dbDrizzle.select().from(TasksSchema).where(inArray(TasksSchema.parentId, taskIds)).orderBy(asc(TasksSchema.id))
+        );
+        for (const row of rows ?? []) {
+            if (row.parentId === null) continue;
+            const siblings = byParent.get(row.parentId);
+            if (siblings) siblings.push(row);
+            else byParent.set(row.parentId, [row]);
+        }
+        return byParent;
+    }
+
     async moveTask(taskId: number, goalListId: number | null): Promise<boolean> {
         const queryData = updateQuery({
             table: 'tasks.tasks',
@@ -668,6 +683,15 @@ export class TasksRepository {
                 ...(data.filters.assignees.includes(0) ? [notExists(assigneeOf())] : []),
             ];
             conditions.push(or(...assigneeMatches)!);
+        }
+
+        if (data.filters?.lists?.length) {
+            const listIds = data.filters.lists.filter((id) => id !== 0);
+            const listMatches = [
+                ...(listIds.length ? [inArray(TasksSchema.goalListId, listIds)] : []),
+                ...(data.filters.lists.includes(0) ? [isNull(TasksSchema.goalListId)] : []),
+            ];
+            conditions.push(or(...listMatches)!);
         }
 
         if (data.filters?.statuses?.length) {

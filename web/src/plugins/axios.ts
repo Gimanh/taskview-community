@@ -6,6 +6,8 @@ import LocalStorage from '@/helpers/LocalStorage'
 import { LS_KEY_MAIN_SERVER } from '@/composables/useAdditionalServer'
 import { getConfiguredApiUrl } from '@/helpers/serverConfig'
 import { normalizeServerUrl } from '@/helpers/serverUrl'
+import { rateLimitWaitSeconds } from '@/helpers/rateLimit'
+import { useRateLimitStore } from '@/stores/rate-limit.store'
 
 let $ls: LocalStorage
 const $tvApi: TvApi = new TvApi($api)
@@ -53,6 +55,12 @@ const api = {
     $axios.interceptors.response.use(
       (response) => response,
       async (error) => {
+        const waitSeconds = rateLimitWaitSeconds(error)
+        if (waitSeconds !== null) {
+          useRateLimitStore().note(waitSeconds)
+          return Promise.reject(error)
+        }
+
         const originalRequest = error.config
         const isRefreshRequest = originalRequest.url?.includes('/auth/refresh/token')
         if (isRefreshRequest) {
@@ -106,8 +114,11 @@ const api = {
                 })
                 .catch((err) => {
                   processQueue(err, null)
-                  $ls.invalidateTokens()
-                  app.config.globalProperties.$router.push('/')
+                  // a refresh refused for "too many requests" says nothing about the session: keep it
+                  if (rateLimitWaitSeconds(err) === null) {
+                    $ls.invalidateTokens()
+                    app.config.globalProperties.$router.push('/')
+                  }
                   reject(err)
                 })
                 .finally(() => {

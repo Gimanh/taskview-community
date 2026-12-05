@@ -10,8 +10,11 @@
       </div>
     </template>
 
-    <template v-else-if="loading && tasks.length === 0">
-      <div class="flex flex-col items-center justify-center h-64 text-muted">
+    <template v-else-if="(loading || waitingForFirstPage) && tasks.length === 0">
+      <div
+        class="flex flex-col items-center justify-center h-64 text-muted"
+        data-testid="tasks-loading"
+      >
         <UIcon
           name="i-lucide-loader-2"
           class="size-12 mb-4 animate-spin"
@@ -27,10 +30,16 @@
         class="shrink-0 mb-2"
       />
 
+      <TaskBulkBar
+        v-if="bulk.active && canViewTasks"
+        class="shrink-0 mb-2"
+      />
+
       <!-- Empty state -->
       <div
         v-if="tasks.length === 0"
         class="flex flex-col items-center justify-center h-64 text-muted"
+        data-testid="tasks-empty"
       >
         <UIcon
           name="i-lucide-clipboard-list"
@@ -54,7 +63,10 @@
             v-for="task in tasks"
             :key="task.id"
             :task="task"
+            :selectable="bulk.active"
+            :selected="bulk.selected.has(task.id)"
             @toggle="toggleTask"
+            @select="bulk.toggle(task.id)"
           />
         </div>
       </UScrollArea>
@@ -71,17 +83,19 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, useTemplateRef, nextTick } from 'vue'
+import { ref, watch, useTemplateRef } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { useInfiniteScroll } from '@vueuse/core'
 import { useTasksStore } from '@/stores/tasks.store'
 import { useUiPreferencesStore } from '@/stores/uiPreferences.store'
 import { ALL_TASKS_LIST_ID, type Task } from 'taskview-api'
 import TaskItem from '@/components/features/tasks/parts/TaskItem.vue'
 import TasksToolbar from '@/components/features/tasks/parts/TasksToolbar.vue'
+import TaskBulkBar from '@/components/features/tasks/bulk/TaskBulkBar.vue'
+import { useTaskBulkStore } from '@/stores/task-bulk.store'
 import { useGoalPermissions } from '@/composables/useGoalPermissions'
+import { useTasksLoadOnScroll } from '@/composables/useTasksLoadOnScroll'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -89,7 +103,8 @@ const toast = useToast()
 const { canViewTasks } = useGoalPermissions()
 const tasksStore = useTasksStore()
 const uiPrefs = useUiPreferencesStore()
-const { tasks, loading, fetchRules } = storeToRefs(tasksStore)
+const bulk = useTaskBulkStore()
+const { tasks, loading } = storeToRefs(tasksStore)
 
 const scrollAreaRef = useTemplateRef('scrollAreaRef')
 
@@ -109,6 +124,7 @@ watch(
     prevProjectId.value = numProjectId
     prevListId.value = numListId
 
+    bulk.stop()
     tasksStore.resetTasks()
     await uiPrefs.ensureLoaded()
     if (prevProjectId.value !== numProjectId || prevListId.value !== numListId) return
@@ -126,28 +142,7 @@ watch(
   { immediate: true },
 )
 
-watch(
-  scrollAreaRef,
-  async (scrollArea) => {
-    if (scrollArea) {
-      await nextTick()
-      useInfiniteScroll(
-        scrollArea.$el,
-        loadMoreTasks,
-        {
-          distance: 200,
-          canLoadMore: () => !loading.value && !fetchRules.value.endOfTasks,
-        },
-      )
-    }
-  },
-)
-
-async function loadMoreTasks() {
-  if (!loading.value && !fetchRules.value.endOfTasks) {
-    await tasksStore.fetchTasks()
-  }
-}
+const { waitingForFirstPage } = useTasksLoadOnScroll(scrollAreaRef)
 
 async function toggleTask(task: Task) {
   const result = await tasksStore.updateTaskCompleteStatus({

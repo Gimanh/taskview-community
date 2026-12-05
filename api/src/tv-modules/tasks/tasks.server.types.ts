@@ -52,6 +52,8 @@ export const TaskArkTypeFetchTasksNewFilters = type({
     'statuses?': 'number.integer[]',
     // Any of these priorities; 0 stands for tasks without a priority
     'priorities?': '(0 | 1 | 2 | 3)[]',
+    // Any of these lists of the project; 0 stands for tasks outside every list
+    'lists?': 'number.integer[]',
 });
 
 // A calendar day, as task dates are stored. The round trip rejects days that don't exist (2026-02-30),

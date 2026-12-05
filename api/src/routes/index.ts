@@ -30,6 +30,7 @@ import InvoicesRoutes from '../tv-modules/invoices/InvoicesRoutes';
 import FilesRoutes from '../tv-modules/files/FilesRoutes';
 import ImportRoutes from '../tv-modules/import/ImportRoutes';
 import AutomationsRoutes from '../tv-modules/automations/AutomationsRoutes';
+import CommentsRoutes from '../tv-modules/comments/CommentsRoutes';
 import type { Routable } from '../types/routable.type';
 
 type RoutableConstructor = new (...args: any[]) => Routable;
@@ -65,6 +66,7 @@ const routes: Record<string, RoutableConstructor> = {
     '/module/files': FilesRoutes,
     '/module/import': ImportRoutes,
     '/module/automations': AutomationsRoutes,
+    '/module/comments': CommentsRoutes,
     '/scim/v2': ScimRoutes,
     '/.well-known': OAuthWellKnownRoutes,
 };

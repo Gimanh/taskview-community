@@ -191,6 +191,19 @@ export const TvPermissions: Record<Uppercase<keyof GoalPermissions>, keyof GoalP
      * Can create, edit, delete and test the project's webhooks and retry deliveries
      */
     WEBHOOKS_CAN_MANAGE: 'webhooks_can_manage',
+
+    /**
+     * Can read task comments
+     */
+    COMMENT_CAN_VIEW: 'comment_can_view',
+    /**
+     * Can write comments and replies, edit and delete own comments
+     */
+    COMMENT_CAN_ADD: 'comment_can_add',
+    /**
+     * Can delete comments written by other people
+     */
+    COMMENT_CAN_MANAGE: 'comment_can_manage',
 } as const;
 
 export type GoalPermissions = {
@@ -253,4 +266,8 @@ export type GoalPermissions = {
 
     webhooks_can_view?: true;
     webhooks_can_manage?: true;
+
+    comment_can_view?: true;
+    comment_can_add?: true;
+    comment_can_manage?: true;
 };

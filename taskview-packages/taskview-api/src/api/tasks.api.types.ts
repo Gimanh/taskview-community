@@ -80,6 +80,8 @@ export type TaskFilters = {
     statuses?: number[];
     /** Any of these priorities; 0 stands for tasks without a priority */
     priorities?: Array<0 | 1 | 2 | 3>;
+    /** Any of these lists of the project; 0 stands for tasks outside every list */
+    lists?: number[];
 };
 
 export type TaskSortBy = 'date' | 'priority';
@@ -170,4 +172,34 @@ export type TaskResponseMoveToProject = {
     mode: TaskMoveMode;
     taskId: number;
     goalId: number;
+};
+
+export const TASK_BULK_MAX_TASKS = 100;
+
+export type TaskBulkOperation =
+    | { type: 'deadline'; endDate: string | null; endTime?: string | null }
+    | { type: 'priority'; priorityId: 1 | 2 | 3 | null }
+    | { type: 'status'; statusId: number | null }
+    | { type: 'list'; goalListId: number | null }
+    | { type: 'complete'; complete: boolean }
+    | { type: 'assignees'; mode: 'add' | 'remove'; userIds: number[] }
+    | { type: 'delete' };
+
+export type TaskArgBulk = {
+    /** At most TASK_BULK_MAX_TASKS ids per request */
+    taskIds: number[];
+    operation: TaskBulkOperation;
+};
+
+export type TaskBulkSkipReason = 'forbidden' | 'not_found' | 'invalid' | 'failed';
+
+export type TaskBulkSkipped = {
+    taskId: number;
+    reason: TaskBulkSkipReason;
+};
+
+export type TaskResponseBulk = {
+    updated: Task[];
+    deleted: number[];
+    skipped: TaskBulkSkipped[];
 };

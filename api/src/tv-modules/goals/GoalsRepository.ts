@@ -158,6 +158,7 @@ export class GoalsRepository {
                     organizationId: GoalsSchema.organizationId,
                     estimateUnit: GoalsSchema.estimateUnit,
                     isInbox: GoalsSchema.isInbox,
+                    deadline: GoalsSchema.deadline,
                 })
                 .from(GoalsSchema)
                 .leftJoin(CollaborationUsersToGoalsSchema, eq(GoalsSchema.id, CollaborationUsersToGoalsSchema.goalId))
@@ -276,6 +277,7 @@ export class GoalsRepository {
         if (goalData.color !== undefined) updates.color = goalData.color;
         if (goalData.estimateUnit !== undefined) updates.estimateUnit = goalData.estimateUnit;
         if (goalData.archive !== undefined) updates.archive = goalData.archive;
+        if (goalData.deadline !== undefined) updates.deadline = goalData.deadline;
 
         if (Object.keys(updates).length === 0) {
             return this.findGoalById(goalData.id);

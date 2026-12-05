@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { FileEvents, type FileEventPayload } from '../tv-modules/files/types';
+import { CommentEvents, type CommentDecidedPayload, type CommentDeletedPayload, type CommentPinnedPayload, type CommentWrittenPayload } from '../tv-modules/comments/types';
 import type { RecurrenceRulesSchemaTypeForSelect, SprintsSchemaTypeForSelect, TasksSchemaTypeForSelect } from 'taskview-db-schemas';
 import type { TimeEntryWithUser } from '../tv-modules/time-tracking/types';
 import type { InviteEmailLocale } from '../tv-modules/collaboration/collaboration.server.types';
@@ -54,6 +55,11 @@ export interface AppEvents {
     [FileEvents.Deleted]: FileEventPayload;
     [FileEvents.Attached]: FileEventPayload;
     [FileEvents.Detached]: FileEventPayload;
+    [CommentEvents.Created]: CommentWrittenPayload;
+    [CommentEvents.Updated]: CommentWrittenPayload;
+    [CommentEvents.Deleted]: CommentDeletedPayload;
+    [CommentEvents.Pinned]: CommentPinnedPayload;
+    [CommentEvents.Decided]: CommentDecidedPayload;
 }
 
 type EventName = keyof AppEvents;
@@ -63,13 +69,14 @@ class AppEventBus {
     private emitter = new EventEmitter();
 
     on<T extends EventName>(event: T, handler: EventHandler<T>) {
-        this.emitter.on(event, (data: AppEvents[T]) => {
+        this.emitter.on(event, (data: AppEvents[T], pending?: Promise<void>[]) => {
             try {
                 const result = handler(data);
                 if (result instanceof Promise) {
-                    result.catch((err) => {
+                    const settled = result.catch((err) => {
                         $logger.error(err, `EventBus handler error [${event}]`);
                     });
+                    pending?.push(settled);
                 }
             } catch (err) {
                 $logger.error(err, `EventBus handler error [${event}]`);
@@ -79,6 +86,16 @@ class AppEventBus {
 
     emit<T extends EventName>(event: T, data: AppEvents[T]) {
         this.emitter.emit(event, data);
+    }
+
+    /**
+     * Emits like emit() and resolves once every handler has finished, failed ones included. For a caller with many
+     * events to send: awaiting each one keeps the handlers of only one event at work at a time.
+     */
+    async emitAndWait<T extends EventName>(event: T, data: AppEvents[T]): Promise<void> {
+        const pending: Promise<void>[] = [];
+        this.emitter.emit(event, data, pending);
+        await Promise.all(pending);
     }
 }
 

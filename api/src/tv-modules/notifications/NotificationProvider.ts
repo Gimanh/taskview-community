@@ -5,6 +5,8 @@ export interface NotificationMeta {
     goalId: number;
     goalListId: number | null;
     organizationId: number | null;
+    // The comment the notification is about, when there is one
+    commentId?: number | null;
 }
 
 export interface NotificationProvider {

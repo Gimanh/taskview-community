@@ -1,6 +1,6 @@
 import { and, eq, desc, lt, sql, inArray } from 'drizzle-orm';
 import { NotificationsSchema, TasksSchema, GoalsSchema, OrganizationsSchema, UsersSchema, type NotificationsSchemaTypeForSelect } from 'taskview-db-schemas';
-import type { NotificationEmailRecord } from '../types';
+import type { NotificationCreateArgs, NotificationEmailRecord } from '../types';
 import { Database } from '../../../modules/db';
 import { callWithCatch } from '../../../utils/helpers';
 
@@ -11,7 +11,7 @@ export class NotificationsRepository {
         this.db = Database.getInstance();
     }
 
-    async create(data: { userId: number; taskId: number | null; type: string; title: string; body: string | null }): Promise<NotificationsSchemaTypeForSelect | false> {
+    async create(data: NotificationCreateArgs): Promise<NotificationsSchemaTypeForSelect | false> {
         const result = await callWithCatch(() =>
             this.db.dbDrizzle.insert(NotificationsSchema).values({
                 userId: data.userId,
@@ -19,6 +19,7 @@ export class NotificationsRepository {
                 type: data.type,
                 title: data.title,
                 body: data.body,
+                commentId: data.commentId ?? null,
             }).returning()
         );
         if (!result) return false;
@@ -53,6 +54,7 @@ export class NotificationsRepository {
                 body: NotificationsSchema.body,
                 read: NotificationsSchema.read,
                 createdAt: NotificationsSchema.createdAt,
+                commentId: NotificationsSchema.commentId,
                 goalId: TasksSchema.goalId,
                 goalListId: TasksSchema.goalListId,
             })

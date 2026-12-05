@@ -949,5 +949,47 @@
         "description": [
             "Adds tv_auth.user_tokens.csrf_token_hash again for installations that applied 1.76.0 before the column was part of it. Where the column already exists nothing changes."
         ]
+    },
+    "73": {
+        "version": "1.78.0",
+        "name": "Task comments",
+        "releaseDate": "20261127",
+        "scripts": [
+            "/1.78.0/0.create-comments.sql",
+            "/1.78.0/1.create-comment-mentions.sql",
+            "/1.78.0/2.create-comment-reactions.sql",
+            "/1.78.0/3.create-comment-files.sql",
+            "/1.78.0/4.create-comment-task-states.sql",
+            "/1.78.0/5.alter-notifications-comment-id.sql",
+            "/1.78.0/6.comment-permissions.sql",
+            "/1.78.0/7.alter-comments-pinned.sql",
+            "/1.78.0/8.alter-comments-decisions.sql",
+            "/1.78.0/9.alter-comments-body-text.sql",
+            "/1.78.0/all-triggers.sql"
+        ],
+        "description": [
+            "New schema tv_comments with the table comments: comments of a task, replies one level deep. A deleted comment keeps its row without the text, so the replies under it stay in place.",
+            "New table tv_comments.comment_mentions: the people mentioned in a comment.",
+            "New table tv_comments.comment_reactions: emoji reactions to a comment. The table is created ahead of the feature and is not used yet.",
+            "New table tv_comments.comment_files: project files attached to a comment.",
+            "New table tv_comments.comment_task_states: per user and task, whether the user follows the task's comments and the last comment they have read.",
+            "New column tasks.notifications.comment_id: the comment a notification is about, so the notification opens the task at that comment.",
+            "New permission group 10 'comments' with comment_can_view, comment_can_add and comment_can_manage. They are not granted to the roles of existing projects: until the owner adds them in the role editor, only the project owner sees and writes comments.",
+            "New columns tv_comments.comments.pinned_at and pinned_by: when a comment was pinned in its task and by whom. NULL means the comment is not pinned.",
+            "New columns tv_comments.comments.decided_at and decided_by: when a comment was marked as a decision of its task and by whom. NULL means the comment is not a decision. Independent of pinning.",
+            "New column tv_comments.comments.body_text: the text of a comment without markup, filled on every create and edit and used by the task search to find tasks by their decisions. Existing comments are filled by the migration.",
+            "all-triggers.sql: re-applies all triggers idempotently and updates tasks.add_roles_and_permissions() so that in NEW projects the editor role gets all three comment permissions and the executor role gets comment_can_view and comment_can_add."
+        ]
+    },
+    "1.79.0": {
+        "version": "1.79.0",
+        "name": "Project deadline",
+        "releaseDate": "20261202",
+        "scripts": [
+            "/1.79.0/0.alter-goals-deadline.sql"
+        ],
+        "description": [
+            "New column tasks.goals.deadline: the day a project is due, without time. NULL means the project has no deadline. It is informational and does not restrict task dates."
+        ]
     }
 }

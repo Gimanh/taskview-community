@@ -14,8 +14,6 @@ import {
 test.describe('Subtask duplication', () => {
   test.setTimeout(60_000)
 
-  let projectName: string
-
   test.beforeEach(async ({ page }) => {
     await setupAndLogin(page)
   })
@@ -27,8 +25,7 @@ test.describe('Subtask duplication', () => {
   })
 
   test('adding subtask from task list does not duplicate', async ({ page }) => {
-    const project = await createProjectAndNavigate(page)
-    projectName = project.name
+    await createProjectAndNavigate(page)
 
     const taskName = `List Task ${Date.now()}`
     await addTaskFromList(page, taskName)
@@ -39,13 +36,12 @@ test.describe('Subtask duplication', () => {
   })
 
   test('adding subtask from kanban does not duplicate', async ({ page }) => {
-    const project = await createProjectAndNavigate(page)
-    projectName = project.name
+    await createProjectAndNavigate(page)
 
     const taskName = `Kanban Task ${Date.now()}`
     await addTaskFromList(page, taskName)
 
-    await navigateToKanban(page, projectName)
+    await navigateToKanban(page)
 
     await expect(page.getByText(taskName).first()).toBeVisible({ timeout: 10000 })
     await openTaskDetail(page, taskName)
@@ -55,13 +51,12 @@ test.describe('Subtask duplication', () => {
   })
 
   test('adding subtask from graph does not duplicate', async ({ page }) => {
-    const project = await createProjectAndNavigate(page)
-    projectName = project.name
+    await createProjectAndNavigate(page)
 
     const taskName = `Graph Task ${Date.now()}`
     await addTaskFromList(page, taskName)
 
-    await navigateToGraph(page, projectName)
+    await navigateToGraph(page)
 
     await expect(page.getByText(taskName).first()).toBeVisible({ timeout: 10000 })
     await openTaskDetail(page, taskName)
@@ -71,8 +66,7 @@ test.describe('Subtask duplication', () => {
   })
 
   test('adding multiple subtasks does not duplicate any of them', async ({ page }) => {
-    const project = await createProjectAndNavigate(page)
-    projectName = project.name
+    await createProjectAndNavigate(page)
 
     const taskName = `Multi Subtask ${Date.now()}`
     await addTaskFromList(page, taskName)

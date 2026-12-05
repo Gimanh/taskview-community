@@ -46,7 +46,7 @@ export type TaskMoveLeftBehind = {
     timeEntries: number;
 };
 
-// Files shown as images inside the notes of the tasks that go to the target project
+// Files the tasks take along: images shown inside their notes and, on a move, the attachments of their comments
 export type TaskMoveNoteFilesPlan = {
     // Used by these tasks only: the file itself changes project
     moveIds: string[];
@@ -204,6 +204,19 @@ export type TaskMoveAttachCopiesArgs = {
     fileCopies: TaskMoveFileCopies;
     // Tasks already in the target project whose notes still point at the source files
     taskIds: number[];
+    // True on a move: the comments came along and their attachments are pointed at the copies too
+    withComments: boolean;
+};
+
+export type TaskMoveCommentFilesArgs = {
+    taskIds: number[];
+    targetGoalId: number;
+};
+
+export type TaskMoveRepointCommentFilesArgs = {
+    taskIds: number[];
+    // Source file id -> id of its copy
+    replacements: Map<string, string>;
 };
 
 export type TaskNoteFileCopierArgs = {

@@ -1,8 +1,6 @@
 import axios, { type AxiosInstance } from 'axios';
 import { eq } from 'drizzle-orm';
-import fs from 'fs/promises';
 import http from 'http';
-import { join } from 'path';
 import { OrganizationsSchema } from 'taskview-db-schemas';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import App from '../../../App';
@@ -16,7 +14,6 @@ vi.mock('emailjs', () => ({
 }));
 
 const port = 1824;
-const MIGRATION_DIRS = ['1.67.0', '1.68.0'].map((v) => join(__dirname, `../../../migrations/taskview/sql/${v}`));
 const MB = 1024 * 1024;
 
 const api: AxiosInstance = axios.create({
@@ -92,20 +89,6 @@ async function fileIds(goalId: number): Promise<string[]> {
 
 describe('Files storage quotas', () => {
     beforeAll(async () => {
-        const client = await Database.getInstance().getClient();
-        // Integration specs run in parallel and re-apply migration SQL; an advisory lock keeps the DDL from racing.
-        await client.query('SELECT pg_advisory_lock(1401067)');
-        try {
-            for (const dir of MIGRATION_DIRS) {
-                for (const file of (await fs.readdir(dir)).sort()) {
-                    await client.query(await fs.readFile(join(dir, file), 'utf-8'));
-                }
-            }
-        } finally {
-            await client.query('SELECT pg_advisory_unlock(1401067)');
-            client.release();
-        }
-
         server = new App(port).listen();
         const login = await api.post('/module/auth/login', { login: 'test@mail.dest', password: 'user1!#Q' });
         expect(login.status).toBe(200);

@@ -13,6 +13,7 @@ export const DEFAULT_GOAL_ITEM: GoalItem = {
   organizationId: null,
   estimateUnit: 'points',
   isInbox: false,
+  deadline: null,
 }
 
 export const AllGoalPermissions = TvPermissions

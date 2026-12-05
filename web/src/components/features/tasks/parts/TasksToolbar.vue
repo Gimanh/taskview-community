@@ -1,6 +1,18 @@
 <template>
   <div class="flex flex-col gap-2">
     <div class="flex flex-wrap items-center justify-end gap-2 p-2 bg-tv-ui-bg-elevated rounded-3xl">
+      <UTooltip :text="t('tasks.bulk.toggle')">
+        <UButton
+          icon="i-lucide-list-checks"
+          :color="bulk.active ? 'primary' : 'info'"
+          variant="soft"
+          size="sm"
+          class="me-auto"
+          data-testid="tasks-bulk-toggle"
+          @click="bulk.active ? bulk.stop() : bulk.start()"
+        />
+      </UTooltip>
+
       <!-- Filter -->
       <UTooltip :text="t('filters.title')">
         <UButton
@@ -125,12 +137,14 @@ import { useI18n } from 'vue-i18n'
 import type { TaskSortBy } from 'taskview-api'
 import { useTasksStore } from '@/stores/tasks.store'
 import { useUiPreferencesStore } from '@/stores/uiPreferences.store'
+import { useTaskBulkStore } from '@/stores/task-bulk.store'
 import TasksFilterDrawer from './TasksFilterDrawer.vue'
 
 const { t } = useI18n()
 const route = useRoute()
 const tasksStore = useTasksStore()
 const uiPrefs = useUiPreferencesStore()
+const bulk = useTaskBulkStore()
 
 const { fetchRules } = storeToRefs(tasksStore)
 

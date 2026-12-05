@@ -3,6 +3,7 @@ export enum NotificationType {
     ASSIGN = 'assign',
     MENTION = 'mention',
     COMMENT = 'comment',
+    DECISION = 'decision',
     STATUS_CHANGE = 'status_change',
 }
 
@@ -23,6 +24,7 @@ export interface Notification {
     createdAt: string;
     goalId: number | null;
     goalListId: number | null;
+    commentId: number | null;
 }
 
 export type NotificationResponseFetch = {

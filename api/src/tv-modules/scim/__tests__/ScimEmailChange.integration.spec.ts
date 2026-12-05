@@ -1,6 +1,4 @@
-import fs from 'fs/promises'
 import { and, eq, inArray, sql } from 'drizzle-orm'
-import { join } from 'path'
 import {
   CollaborationUsersSchema,
   CollaborationUsersToGoalsSchema,
@@ -19,7 +17,6 @@ import AuthModel from '../../auth/AuthModel'
 import { ScimManager } from '../ScimManager'
 import type { ScimUserAttributes } from '../types'
 
-const MIGRATION_DIR = join(__dirname, '../../../migrations/taskview/sql/1.70.0')
 const run = `${Date.now() % 1e8}${Math.floor(Math.random() * 100)}`
 const DOMAIN = `sm${run}.example`
 let seq = 0
@@ -98,16 +95,6 @@ const changeEmailOp = (email: string) => [{ op: 'replace', path: 'emails[type eq
 
 describe('SCIM email change of a person who already has an account', () => {
   beforeAll(async () => {
-    const client = await Database.getInstance().getClient()
-    // Integration specs run in parallel and re-apply migration SQL; an advisory lock keeps the DDL from racing.
-    await client.query('SELECT pg_advisory_lock(1401070)')
-    try {
-      await client.query(await fs.readFile(join(MIGRATION_DIR, '0.create-scim-users.sql'), 'utf8'))
-    } finally {
-      await client.query('SELECT pg_advisory_unlock(1401070)')
-      client.release()
-    }
-
     ownerId = await createAccount(`owner-${run}@owner.example`)
     org = await createOrg('scim-move')
     otherOrg = await createOrg('scim-move-other')

@@ -65,11 +65,16 @@ export class NoteCodeHighlightPlugin {
 
     findChildren(doc, (node) => node.type.name === nodeName).forEach((block) => {
       const language: string | null = block.node.attrs.language
-      if (!language || !noteCodeHighlighter.registered(language)) return
+      const value = block.node.textContent
+      if (language && !noteCodeHighlighter.registered(language)) return
 
-      const tree = noteCodeHighlighter.highlight({ language, value: block.node.textContent })
+      const nodes = language
+        ? noteCodeHighlighter.highlight({ language, value }).children
+        : noteCodeHighlighter.detect(value)?.children
+      if (!nodes) return
+
       let from = block.pos + 1
-      this.flatten({ nodes: tree.children, inherited: [] }).forEach((token) => {
+      this.flatten({ nodes, inherited: [] }).forEach((token) => {
         const to = from + token.text.length
         if (token.classes.length) decorations.push(Decoration.inline(from, to, { class: token.classes.join(' ') }))
         from = to
@@ -80,11 +85,13 @@ export class NoteCodeHighlightPlugin {
   }
 
   private static loadMissing({ view, nodeName }: NoteCodeViewArgs) {
-    const missing = this.languages({ doc: view.state.doc, nodeName })
-      .filter((name) => noteCodeHighlighter.find(name) && !noteCodeHighlighter.registered(name))
-    if (!missing.length) return
+    const languages = this.languages({ doc: view.state.doc, nodeName })
+    const missing = languages.filter((name) => noteCodeHighlighter.find(name) && !noteCodeHighlighter.registered(name))
+    const detecting = languages.includes('') && !noteCodeHighlighter.detectionReady.value
+    if (!missing.length && !detecting) return
 
-    Promise.all(Array.from(new Set(missing), (name) => noteCodeHighlighter.ensure(name)))
+    const loads = Array.from(new Set(missing), (name) => noteCodeHighlighter.ensure(name))
+    Promise.all(detecting ? [...loads, noteCodeHighlighter.ensureAll()] : loads)
       .then(() => {
         if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(this.KEY, true))
       })

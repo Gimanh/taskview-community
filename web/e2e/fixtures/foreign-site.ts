@@ -2,8 +2,9 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test as base } from '@playwright/test'
 import type { ForeignSiteFixtures } from '../refresh-cross-site.spec.types'
+import { E2E_API_URL } from '../e2e-env'
 
-const API_URL = process.env.E2E_API_URL ?? 'http://localhost:1401'
+const API_URL = E2E_API_URL
 
 // A site the user does not trust. FOREIGN_HOST is mapped to this machine
 // by the Chromium flag below, so the browser sees it as a different site from

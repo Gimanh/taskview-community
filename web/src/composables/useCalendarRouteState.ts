@@ -1,7 +1,8 @@
-import { computed } from 'vue'
+import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import { format, isValid, parseISO } from 'date-fns'
 import type { TaskItem } from '@/types/tasks.types'
+import { useAppRouteInfo } from '@/composables/useAppRouteInfo'
 import { useGoalPermissions } from '@/composables/useGoalPermissions'
 import type { FitCalendarViewArgs } from './useCalendarRouteState.types'
 
@@ -24,6 +25,7 @@ export const NO_STATUS = 0
 // In the unscheduled panel's filters, stand for tasks without an assignee or a priority
 export const NO_ASSIGNEE = 0
 export const NO_PRIORITY = 0
+export const NO_LIST = 0
 
 const DAY_FORMAT = 'yyyy-MM-dd'
 
@@ -60,11 +62,11 @@ function useQueryPatch() {
 
 // Keeps the calendar's view and focused date in the query string (?view=week&date=2026-10-08),
 // so a reload or a shared link opens the same period
-export function useCalendarRouteState(defaultView: CalendarView) {
+export function useCalendarRouteState(defaultView: MaybeRefOrGetter<CalendarView>) {
   const { route, patchQuery } = useQueryPatch()
 
   const view = computed<CalendarView>({
-    get: () => (isCalendarView(route.query.view) ? route.query.view : defaultView),
+    get: () => (isCalendarView(route.query.view) ? route.query.view : toValue(defaultView)),
     set: (value) => patchQuery({ view: value }),
   })
 
@@ -107,35 +109,43 @@ function isPriorityFilter(value: number): value is UnscheduledPriorityFilter {
 }
 
 // The unscheduled panel is an inbox for handing out work, so it has its own filters,
-// apart from the calendar's (?planAssignees=0,3&planPriorities=3,0)
+// apart from the calendar's (?planAssignees=0,3&planPriorities=3,0&planLists=12,0)
 export function useCalendarUnscheduledFilters() {
   const { patchQuery } = useQueryPatch()
   const idsQuery = useIdsQuery()
   const { canViewTaskPriority, canViewAssignedUsersToTask } = useGoalPermissions()
+  const { hasProject } = useAppRouteInfo()
+  const planProject = useMainCalendarPlanProject()
   const assignees = idsQuery('planAssignees')
   const priorities = idsQuery('planPriorities')
+  const lists = idsQuery('planLists')
 
   // A filter on a field the user can't see is ignored, the same as on the server
   const activeAssignees = computed(() => (canViewAssignedUsersToTask.value ? assignees.value : []))
   const activePriorities = computed(() =>
     (canViewTaskPriority.value ? priorities.value.filter(isPriorityFilter) : []))
+  const activeLists = computed(() => (hasProject.value || planProject.value ? lists.value : []))
 
-  const isFiltered = computed(() => activeAssignees.value.length > 0 || activePriorities.value.length > 0)
+  const isFiltered = computed(() =>
+    activeAssignees.value.length > 0 || activePriorities.value.length > 0 || activeLists.value.length > 0)
 
   function reset() {
-    patchQuery({ planAssignees: undefined, planPriorities: undefined })
+    patchQuery({ planAssignees: undefined, planPriorities: undefined, planLists: undefined })
   }
 
-  function matches(task: Pick<TaskItem, 'assignedUsers' | 'priorityId'>): boolean {
+  function matches(task: Pick<TaskItem, 'assignedUsers' | 'priorityId' | 'goalListId'>): boolean {
     const ids = activeAssignees.value
     const levels = activePriorities.value
+    const listIds = activeLists.value
     const assigneeMatches = !ids.length
       || task.assignedUsers.some((id) => ids.includes(id))
       || (!task.assignedUsers.length && ids.includes(NO_ASSIGNEE))
-    return assigneeMatches && (!levels.length || levels.includes(task.priorityId ?? NO_PRIORITY))
+    return assigneeMatches
+      && (!levels.length || levels.includes(task.priorityId ?? NO_PRIORITY))
+      && (!listIds.length || listIds.includes(task.goalListId ?? NO_LIST))
   }
 
-  return { assignees, priorities, activeAssignees, activePriorities, isFiltered, reset, matches }
+  return { assignees, priorities, lists, activeAssignees, activePriorities, activeLists, isFiltered, reset, matches }
 }
 
 // Keeps the calendar's filters in the query string too (?assignees=3,5&tags=2&statuses=0,4&weekends=hidden)
@@ -202,6 +212,6 @@ export function useMainCalendarPlanProject() {
       const id = Number(route.query.planProject)
       return Number.isInteger(id) && id > 0 ? id : null
     },
-    set: (id) => patchQuery({ planProject: id ? String(id) : undefined }),
+    set: (id) => patchQuery({ planProject: id ? String(id) : undefined, planLists: undefined }),
   })
 }

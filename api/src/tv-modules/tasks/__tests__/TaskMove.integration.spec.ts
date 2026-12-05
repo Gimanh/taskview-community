@@ -126,7 +126,7 @@ async function seedTree(): Promise<SeededTree> {
         { fromTaskId: root, toTaskId: sub, goalId: goalA },
         { fromTaskId: root, toTaskId: outside, goalId: goalA },
     ]);
-    await db().insert(TimeEntriesSchema).values({ taskId: root, goalId: goalA, userId, startedAt: new Date(), endedAt: new Date(), durationSeconds: 60 });
+    await db().insert(TimeEntriesSchema).values({ taskId: root, goalId: goalA, userId, startedAt: new Date(Date.now() - 60_000), endedAt: new Date(), durationSeconds: 60 });
 
     return { root, sub, subSub, outside, listId: list.id };
 }
@@ -297,8 +297,8 @@ describe('Moving a task to another project', () => {
             .returning({ id: UsersSchema.id });
         try {
             await db().insert(TimeEntriesSchema).values([
-                { taskId: root, goalId: goalA, userId, startedAt: new Date(), endedAt: new Date(), durationSeconds: 30 },
-                { taskId: root, goalId: goalA, userId: someoneElse.id, startedAt: new Date(), endedAt: new Date(), durationSeconds: 30 },
+                { taskId: root, goalId: goalA, userId, startedAt: new Date(Date.now() - 30_000), endedAt: new Date(), durationSeconds: 30 },
+                { taskId: root, goalId: goalA, userId: someoneElse.id, startedAt: new Date(Date.now() - 30_000), endedAt: new Date(), durationSeconds: 30 },
             ]);
 
             expect((await move({ taskId: root, targetGoalId: goalB, auth })).status).toBe(200);

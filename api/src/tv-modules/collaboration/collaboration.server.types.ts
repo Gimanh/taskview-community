@@ -125,3 +125,8 @@ export type InviteEmailRateLimitArgs = {
     email: string;
     goalId: number;
 };
+
+export type CollaborationMembersOfGoalArgs = {
+    goalId: number;
+    userIds: number[];
+};

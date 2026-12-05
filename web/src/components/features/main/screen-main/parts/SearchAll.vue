@@ -15,19 +15,17 @@
       }"
     >
       <template #item="{ item: task }">
-        <ULink
-          :to="{
-            name: 'user',
-            params: {
-              projectId: task.goalId,
-              listId: task.listId || ALL_TASKS_LIST_ID,
-              taskId: task.id,
-            },
-          }"
-          class="flex w-full text-base text-start px-4 py-2"
-        >
-          {{ task.description }}
-        </ULink>
+        <SearchAllTaskItem :task="(task as BaseScreenSearchTask)" />
+      </template>
+
+      <template #footer>
+        <div class="px-4 py-2">
+          <UCheckbox
+            v-model="includeCompleted"
+            :label="t('admin.searchIncludeCompleted')"
+            data-testid="search-include-completed"
+          />
+        </div>
       </template>
 
       <template #empty>
@@ -71,10 +69,11 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { refDebounced } from '@vueuse/core'
+import { useLsRef } from '@/composables/useLsRef'
 import MainScreenAddTaskDialog from './MainScreenAddTaskDialog.vue'
+import SearchAllTaskItem from './SearchAllTaskItem.vue'
 import { useBaseScreenStore } from '@/stores/base-screen.store'
-import { ALL_TASKS_LIST_ID } from 'taskview-api'
-import type { TaskItem } from '@/types/tasks.types'
+import type { BaseScreenSearchTask } from '@/types/base-screen.types'
 import { useTaskView } from '@/composables/useTaskView'
 
 const { t } = useI18n()
@@ -84,10 +83,11 @@ const searchTermDebounced = refDebounced(searchTerm, 300)
 const loading = ref(false)
 const isOpen = ref(false)
 const baseScreenStore = useBaseScreenStore()
-const tasks = ref<TaskItem[]>([])
+const tasks = ref<BaseScreenSearchTask[]>([])
+const includeCompleted = useLsRef('taskview:search:includeCompleted', true)
 const addTaskDialogModel = ref(false)
 
-watch(searchTermDebounced, async (term) => {
+watch([searchTermDebounced, includeCompleted], async ([term, completed]) => {
   if (!term) {
     tasks.value = []
     return
@@ -95,7 +95,7 @@ watch(searchTermDebounced, async (term) => {
 
   loading.value = true
   try {
-    const result = await baseScreenStore.searchTaskRequest(term)
+    const result = await baseScreenStore.searchTaskRequest({ description: term, includeCompleted: completed })
     tasks.value = result
   }
   finally {

@@ -1,10 +1,7 @@
 import axios, { type AxiosInstance } from 'axios';
-import fs from 'fs/promises';
 import http from 'http';
-import { join } from 'path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import App from '../../../App';
-import { Database } from '../../../modules/db';
 import { FILE_EVENTS, FileEvents, type FileDto, type FileEventPayload } from '../../files/types';
 import { WebhooksRepository } from '../WebhooksRepository';
 
@@ -13,7 +10,6 @@ vi.mock('emailjs', () => ({
 }));
 
 const port = 1825;
-const FILES_MIGRATION_DIR = join(__dirname, '../../../migrations/taskview/sql/1.67.0');
 
 const api: AxiosInstance = axios.create({
     baseURL: `http://localhost:${port}`,
@@ -55,17 +51,6 @@ async function fileDeliveries(expected: number): Promise<DeliveryPayload[]> {
 
 describe('Webhooks: file events', () => {
     beforeAll(async () => {
-        const client = await Database.getInstance().getClient();
-        await client.query('SELECT pg_advisory_lock(1401067)');
-        try {
-            for (const file of (await fs.readdir(FILES_MIGRATION_DIR)).sort()) {
-                await client.query(await fs.readFile(join(FILES_MIGRATION_DIR, file), 'utf-8'));
-            }
-        } finally {
-            await client.query('SELECT pg_advisory_unlock(1401067)');
-            client.release();
-        }
-
         // The receiver URL is never reached in this test; only the recorded deliveries are checked
         process.env.WEBHOOKS_ALLOW_PRIVATE_URLS = 'true';
         server = new App(port).listen();
