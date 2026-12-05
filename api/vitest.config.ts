@@ -1,22 +1,31 @@
-import { defineConfig } from 'vitest/config';
+import path from 'node:path';
+import { configDefaults, defineConfig } from 'vitest/config';
 import { conf } from './conf.private';
+import { SERIAL_SPECS } from './vitest.serial-specs';
 
 export default defineConfig({
     test: {
+        // these run one at a time through vitest.serial.config.ts (pnpm test:serial), see vitest.serial-specs.ts
+        exclude: [...configDefaults.exclude, ...SERIAL_SPECS],
         testTimeout: 5000,
+        // PostgreSQL of dev-containers-test/docker-compose.test-db.yml, started and migrated on demand
+        globalSetup: [path.join(__dirname, 'vitest.global-setup.ts')],
         env: {
             NODE_ENV: 'development',
             DB_HOST: 'localhost',
-            DB_USER: 'postgres',
-            DB_PASSWORD: '12345678pqow',
-            DB_NAME: 'tv_3_dev_db',
-            DB_PORT: '5432',
+            DB_USER: 'tvdbuser',
+            DB_PASSWORD: 'tvdbpass-api-tests',
+            DB_NAME: 'taskviewdb',
+            DB_PORT: '15433',
             APP_PORT: '1401',
             JWT_SIGN: '29873kjLIJ*&(*uklkjh#$&*&)',
             ACCESS_LIFE_TIME: '5d',
             REFRESH_LIFE_TIME: '3s',
             JWT_ALG: 'HS256',
             ENCRYPTION_KEY: 'ab'.repeat(32),
+            // every spec file starts the app and they share users and the address: the limits would count them
+            // all together. The rate limit specs build their own limiter.
+            RATE_LIMIT_MODE: 'off',
             FILE_STORAGE_PROVIDER: 'local',
             FILE_STORAGE_LOCAL_DIR: './.test-data/files',
             FILE_MAX_SIZE_MB: '1',

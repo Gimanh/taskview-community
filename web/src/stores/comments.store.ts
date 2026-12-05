@@ -1,3 +1,4 @@
+import { isEndpointRateLimit } from '@/helpers/rateLimit'
 import { defineStore } from 'pinia'
 import { isAxiosError } from 'axios'
 import type { TvComment, TvCommentCreateArgs, TvCommentMentionable, TvCommentUpdateArgs } from 'taskview-api'
@@ -288,7 +289,7 @@ export const useCommentsStore = defineStore('comments', {
 
     errorKeyOf(err: unknown, fallback: string): string {
       logError(err)
-      return isAxiosError(err) && err.response?.status === 429 ? 'comments.errors.rateLimited' : fallback
+      return isEndpointRateLimit(err) ? 'comments.errors.rateLimited' : fallback
     },
   },
 })

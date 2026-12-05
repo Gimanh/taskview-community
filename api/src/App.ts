@@ -3,6 +3,8 @@ import helmet from 'helmet';
 import { appUserMiddleware } from './middlewares/app-user-middleware';
 import { corsMiddleware } from './middlewares/cors';
 import errorHandler from './middlewares/error-handler';
+import { RateLimitMiddleware } from './middlewares/rate-limit';
+import { RateLimitConfigReader } from './core/rate-limit/RateLimitConfig';
 import routes from './routes';
 import passport, { initPassportLogin } from './tv-modules/auth/strategies/passport-login';
 import { LoginMethods } from './tv-modules/auth/LoginMethods';
@@ -23,6 +25,7 @@ import { ScimBodyErrorHandler } from './tv-modules/scim/middlewares/ScimBodyErro
 export default class App {
     public app: express.Application;
     public port: number;
+    private readonly rateLimit: RateLimitMiddleware;
 
     constructor(port: number) {
         ProcessTimezone.enforceOnStartup();
@@ -36,10 +39,13 @@ export default class App {
         validateImportEnvOnStartup();
         FileStorageFactory.validateOnStartup();
         CommentsConfig.validateOnStartup();
+        RateLimitConfigReader.validateOnStartup();
 
         this.app = express();
         this.port = port;
+        this.rateLimit = RateLimitMiddleware.fromEnv();
 
+        this.guardEntrance();
         this.extendApp();
 
         this.initializeMiddlewares();
@@ -63,7 +69,7 @@ export default class App {
         return raw;
     }
 
-    private initializeMiddlewares() {
+    private guardEntrance() {
         this.app.set('trust proxy', this.resolveTrustProxy());
 
         //add tvJson method, clien need response format like {response: data}
@@ -76,6 +82,11 @@ export default class App {
 
         this.app.use(helmet());
         this.app.use(corsMiddleware);
+        // after CORS, so that a refusal reaches the browser with the headers it needs to read it
+        this.app.use(this.rateLimit.byAddress);
+    }
+
+    private initializeMiddlewares() {
         this.app.use(cookieParser());
         this.app.use(express.json({
             // RFC 7644 §3.1: SCIM clients (Entra ID, Okta, OneLogin) send application/scim+json
@@ -98,6 +109,7 @@ export default class App {
             },
         }));
         this.app.use(appUserMiddleware);
+        this.app.use(this.rateLimit.byCaller);
     }
 
     private initializeRoutes() {

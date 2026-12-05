@@ -1,13 +1,9 @@
 import axios from 'axios';
-import fs from 'fs/promises';
 import type http from 'http';
-import { join } from 'path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import App from '../../../App';
-import { Database } from '../../../modules/db';
 
 const port = 1846;
-const MIGRATION = join(__dirname, '../../../migrations/taskview/sql/1.79.0/0.alter-goals-deadline.sql');
 const LOGIN = 'test@mail.dest';
 const PASSWORD = 'user1!#Q';
 
@@ -33,12 +29,6 @@ describe('Project deadline', () => {
     }));
 
     beforeAll(async () => {
-        const client = await Database.getInstance().getClient();
-        try {
-            await client.query(await fs.readFile(MIGRATION, 'utf-8'));
-        } finally {
-            client.release();
-        }
         server = new App(port).listen();
         const login = await api.post('/module/auth/login', { login: LOGIN, password: PASSWORD });
         expect(login.status).toBe(200);

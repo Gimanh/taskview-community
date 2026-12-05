@@ -1325,6 +1325,9 @@ export default {
     serverUrlHint: 'Введите полный URL API сервера, например https://api.example.com',
     defaultServer: 'Основной сервер',
   },
+  rateLimit: {
+    wait: 'Слишком много запросов. Повторите через {seconds} с.',
+  },
   connection: {
     offline: 'Нет подключения к интернету',
     restored: 'Соединение восстановлено',

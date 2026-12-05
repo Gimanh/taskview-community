@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { format } from 'date-fns'
-import { setupAndLogin, cleanupProjects, createProjectViaApi, createTaskViaApi, getTaskViaApi } from './test-helpers'
+import { setupAndLogin, cleanupProjects, createProjectViaApi, createTaskViaApi, dismissReminder, getTaskViaApi } from './test-helpers'
 import type { TaskBulkE2eProject } from './task-bulk.spec.types'
 
 const ALL_TASKS_LIST_ID = -1401
@@ -16,14 +16,6 @@ async function projectWithTasks(page: Page, count: number): Promise<TaskBulkE2eP
   await page.goto(`/${orgSlug}/${projectId}/${ALL_TASKS_LIST_ID}`)
   await expect(page.getByTestId(`task-item-${taskIds[0]}`)).toBeVisible({ timeout: 10000 })
   return { projectId, taskIds }
-}
-
-// The seeded account keeps a "change your credentials" reminder on screen; it lies over the date picker
-async function dismissReminder(page: Page) {
-  const reminder = page.getByRole('region', { name: /Notifications/ }).locator('li').filter({ hasText: 'initial sign-in credentials' })
-  await reminder.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined)
-  if (await reminder.count()) await reminder.getByRole('button').last().click()
-  await expect(reminder).toHaveCount(0)
 }
 
 async function selectTasks(page: Page, taskIds: number[]) {
@@ -79,6 +71,38 @@ test.describe('Tasks: bulk operations', () => {
     expect((await getTaskViaApi(page, first))?.priorityId).toBe(3)
     expect((await getTaskViaApi(page, second))?.priorityId).toBe(3)
     expect((await getTaskViaApi(page, untouched))?.priorityId).not.toBe(3)
+  })
+
+  test('sends a chunk again after the wait when the request limit refused it, and does not count it as failed', async ({ page }) => {
+    const { taskIds } = await projectWithTasks(page, 2)
+    let sent = 0
+    await page.route(
+      (url) => url.pathname === '/module/tasks/bulk',
+      async (route) => {
+        if (route.request().method() !== 'POST' || ++sent > 1) return route.fallback()
+        const origin = (await route.request().headerValue('origin')) ?? '*'
+        await route.fulfill({
+          status: 429,
+          body: 'Too many requests',
+          headers: {
+            'Access-Control-Allow-Origin': origin,
+            'Access-Control-Allow-Credentials': 'true',
+            'Access-Control-Expose-Headers': 'Retry-After, RateLimit-Scope',
+            'Retry-After': '1',
+            'RateLimit-Scope': 'user',
+          },
+        })
+      },
+    )
+
+    await selectTasks(page, taskIds)
+    await page.getByTestId('task-bulk-priority').click()
+    await page.getByRole('menuitem', { name: 'High' }).click()
+
+    await expect(page.getByText('Tasks updated: 2').first()).toBeVisible()
+    expect(sent).toBe(2)
+    expect((await getTaskViaApi(page, taskIds[0]))?.priorityId).toBe(3)
+    expect((await getTaskViaApi(page, taskIds[1]))?.priorityId).toBe(3)
   })
 
   test('sets one deadline on the selected tasks and removes it again', async ({ page }) => {

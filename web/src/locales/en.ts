@@ -1377,6 +1377,9 @@ export default {
     serverUrlHint: 'Enter the full API server URL, e.g. https://api.example.com',
     defaultServer: 'Default server',
   },
+  rateLimit: {
+    wait: 'Too many requests. Try again in {seconds} s.',
+  },
   connection: {
     offline: 'No internet connection',
     restored: 'Connection restored',

@@ -1,8 +1,9 @@
 import { test, expect, request as pwRequest, type APIRequestContext } from '@playwright/test'
 import { TEST_USER } from './fixtures/auth'
 import { startMockOidcIdp, type MockIdpUser, type MockOidcIdp } from './fixtures/mock-oidc-idp'
+import { E2E_API_URL, E2E_IS_DEV } from './e2e-env'
 
-const API_URL = process.env.E2E_API_URL ?? 'http://localhost:1401'
+const API_URL = E2E_API_URL
 const IDP_PORT = 14655
 const RUN_ID = Date.now()
 const EMAIL_DOMAIN = 'sso-e2e.test'
@@ -71,6 +72,10 @@ async function loginViaSso(args: { user: MockIdpUser, configId?: number }): Prom
 test.describe.configure({ mode: 'serial' })
 
 test.describe('SSO OIDC login', () => {
+  // The identity provider of this suite speaks plain HTTP. The API accepts that only outside production,
+  // and the images of the docker stack are production builds.
+  test.skip(!E2E_IS_DEV, 'needs an API that is not a production build: run with E2E_DEV=1')
+
   test.beforeAll(async () => {
     idp = await startMockOidcIdp(IDP_PORT)
     api = await pwRequest.newContext()

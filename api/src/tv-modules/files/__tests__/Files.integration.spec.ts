@@ -1,7 +1,5 @@
 import axios, { type AxiosInstance } from 'axios';
-import fs from 'fs/promises';
 import http from 'http';
-import { join } from 'path';
 import type { FileStorageProvider } from 'taskview-db-schemas';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import App from '../../../App';
@@ -19,7 +17,6 @@ vi.mock('emailjs', () => ({
 
 const port = 1823;
 const url = `http://localhost:${port}`;
-const MIGRATION_DIR = join(__dirname, '../../../migrations/taskview/sql/1.67.0');
 const LOGIN = 'test@mail.dest';
 const PASSWORD = 'user1!#Q';
 
@@ -73,19 +70,6 @@ function useProvider(provider: FileStorageProvider) {
 
 describe('Files module', () => {
     beforeAll(async () => {
-        const db = Database.getInstance();
-        const client = await db.getClient();
-        // Integration specs run in parallel and re-apply migration SQL; an advisory lock keeps the DDL from racing.
-        await client.query('SELECT pg_advisory_lock(1401067)');
-        try {
-            for (const file of (await fs.readdir(MIGRATION_DIR)).sort()) {
-                await client.query(await fs.readFile(join(MIGRATION_DIR, file), 'utf-8'));
-            }
-        } finally {
-            await client.query('SELECT pg_advisory_unlock(1401067)');
-            client.release();
-        }
-
         server = new App(port).listen();
 
         const login = await api.post('/module/auth/login', { login: LOGIN, password: PASSWORD });

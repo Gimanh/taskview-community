@@ -2,8 +2,9 @@ import { test, expect, type Page } from '@playwright/test'
 import { TEST_USER } from './fixtures/auth'
 import { setupAndLogin, cleanupProjects, createProjectViaApi } from './test-helpers'
 import type { TimeReportsInviteE2eMember, TimeReportsInviteE2eRoleArgs } from './time-reports-invite.spec.types'
+import { E2E_API_URL } from './e2e-env'
 
-const API_URL = process.env.E2E_API_URL ?? 'http://localhost:1401'
+const API_URL = E2E_API_URL
 
 async function authHeaders(page: Page) {
   const response = await page.request.post(`${API_URL}/module/auth/login`, {

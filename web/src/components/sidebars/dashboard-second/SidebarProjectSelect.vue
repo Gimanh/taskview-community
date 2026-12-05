@@ -79,6 +79,7 @@
             <button
               type="button"
               class="flex items-center justify-between w-full px-2 py-1.5 cursor-pointer select-none"
+              data-testid="project-archive-toggle"
             >
               <span class="text-xs font-semibold uppercase tracking-wide text-muted">
                 {{ t('archive.title') }} · {{ archivedProjects.length }}
@@ -99,6 +100,7 @@
                   :variant="project.id === currentProjectId ? 'soft' : 'ghost'"
                   block
                   class="justify-start"
+                  :data-testid="`project-archived-option-${project.name}`"
                   @click="selectProject(project)"
                 />
               </div>
@@ -120,6 +122,7 @@
         size="sm"
         :title="t('contextMenu.moveToArchive')"
         :ui="{ base: 'rounded-lg' }"
+        data-testid="project-archive-button"
         @click="archive"
       />
       <UButton
@@ -130,6 +133,7 @@
         size="sm"
         :title="t('contextMenu.restoreFromArchive')"
         :ui="{ base: 'rounded-lg' }"
+        data-testid="project-restore-button"
         @click="restore"
       />
       <UButton

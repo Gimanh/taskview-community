@@ -37,6 +37,7 @@ export class AppUser {
     public readonly authManager: AuthManager;
     private hasActiveToken: boolean = false;
     private apiTokenAuth: boolean = false;
+    private apiTokenId?: number;
     private tokenPermissions?: string[];
     private allowedGoalIds?: number[];
     private userDataFromDb?: UserDbRecord;
@@ -127,6 +128,15 @@ export class AppUser {
 
     isApiTokenAuth(): boolean {
         return this.apiTokenAuth;
+    }
+
+    /** Id of the API or OAuth token the request came with; the rate limit counts per token. */
+    setApiTokenId(id: number) {
+        this.apiTokenId = id;
+    }
+
+    getApiTokenId(): number | undefined {
+        return this.apiTokenId;
     }
 
     getAllowedGoalIds(): number[] | undefined {

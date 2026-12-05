@@ -17,6 +17,7 @@ import type {
     AddSkipDateArgs,
     CreateRuleWithOriginArgs,
     CreateRuleWithOriginResult,
+    RecurrenceRuleDetails,
     RecurrenceRulePatchArgs,
     RemoveTemplateAssigneeFromGoalArgs,
     UpdateInstanceWindowArgs,
@@ -36,6 +37,30 @@ export class RecurrenceRepository {
             this.db.dbDrizzle.select().from(RecurrenceRulesSchema).where(eq(RecurrenceRulesSchema.id, ruleId)).limit(1)
         );
         return result?.[0] ?? null;
+    }
+
+    async getDetailsSnapshot(ruleId: number): Promise<RecurrenceRuleDetails | null> {
+        const result = await callWithCatch(() =>
+            this.db.dbDrizzle.transaction(
+                async (tx) => {
+                    const rules = await tx.select().from(RecurrenceRulesSchema).where(eq(RecurrenceRulesSchema.id, ruleId)).limit(1);
+                    const rule = rules[0];
+                    if (!rule) return null;
+                    const skipDates = await tx
+                        .select({ skipDate: RecurrenceSkipDatesSchema.skipDate })
+                        .from(RecurrenceSkipDatesSchema)
+                        .where(eq(RecurrenceSkipDatesSchema.ruleId, ruleId));
+                    const instances = await tx
+                        .select()
+                        .from(TasksSchema)
+                        .where(and(eq(TasksSchema.recurrenceRuleId, ruleId), ne(sql`COALESCE(${TasksSchema.complete}, false)`, sql`true`)))
+                        .limit(1);
+                    return { rule, skipDates: skipDates.map((row) => row.skipDate), openInstance: instances[0] ?? null };
+                },
+                { isolationLevel: 'repeatable read', accessMode: 'read only' }
+            )
+        );
+        return result ?? null;
     }
 
     async getByTaskId(taskId: number): Promise<RecurrenceRulesSchemaTypeForSelect | null> {

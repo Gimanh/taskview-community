@@ -144,12 +144,11 @@ export class RecurrenceManager {
     }
 
     async getDetails(ruleId: number): Promise<RecurrenceResult<RecurrenceRuleDetails>> {
-        const rule = await this.repository.getById(ruleId);
-        if (!rule) return fail('not_found');
-        const [skipDates, openInstance] = await Promise.all([
-            this.repository.getSkipDates(ruleId),
-            this.repository.findOpenInstance(ruleId),
-        ]);
+        // One snapshot for the rule, its skip dates and the open instance: the generator writes a new instance and
+        // the counters of the rule together, and separate reads could show one without the other.
+        const details = await this.repository.getDetailsSnapshot(ruleId);
+        if (!details) return fail('not_found');
+        const { rule, skipDates, openInstance } = details;
 
         // The open instance is an ordinary task — gate its fields exactly like
         // the task API does. Fail closed: better no instance than a leak.

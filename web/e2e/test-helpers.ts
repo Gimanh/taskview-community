@@ -1,16 +1,19 @@
 import { expect, type Page } from '@playwright/test'
 import { TEST_USER } from './fixtures/auth'
+import { E2E_API_URL } from './e2e-env'
 
-const API_URL = 'http://localhost:1401'
+const API_URL = E2E_API_URL
 
 // ── API auth ──
 
+let cachedApiToken: Promise<string> | null = null
+
 /** Logs in through the API and returns a JWT for helpers that call it directly. */
 async function apiToken(page: Page): Promise<string> {
-  const response = await page.request.post(`${API_URL}/module/auth/login`, {
-    form: { login: TEST_USER.login, password: TEST_USER.password },
-  })
-  return (await response.json()).access
+  cachedApiToken ??= page.request
+    .post(`${API_URL}/module/auth/login`, { form: { login: TEST_USER.login, password: TEST_USER.password } })
+    .then(async (response) => (await response.json()).access as string)
+  return cachedApiToken
 }
 
 // ── Cleanup ──
@@ -78,6 +81,16 @@ export async function setupAndLogin(page: Page) {
   await setEnglishLocale(page)
   await page.reload()
   await login(page)
+  // the session is stored when the app leaves the sign-in page: a reload before that shows the sign-in page again
+  await page.waitForURL((url) => url.pathname !== '/', { timeout: 15000 })
+}
+
+// The seeded account keeps a "change your credentials" reminder on screen; it lies over the date picker
+export async function dismissReminder(page: Page) {
+  const reminder = page.getByRole('region', { name: /Notifications/ }).locator('li').filter({ hasText: 'initial sign-in credentials' })
+  await reminder.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined)
+  if (await reminder.count()) await reminder.getByRole('button').last().click()
+  await expect(reminder).toHaveCount(0)
 }
 
 // ── Projects ──
@@ -90,7 +103,7 @@ export async function addProject(page: Page, name: string): Promise<number | nul
   await input.press('Enter')
   await expect(page.getByText(name).first()).toBeVisible({ timeout: 10000 })
   await page.waitForFunction(
-    (prev) => location.href !== prev && /\/user\/\d+\//.test(location.href),
+    (prev) => location.href !== prev && /^\/[^/]+\/\d+(\/|$)/.test(location.pathname),
     urlBefore,
     { timeout: 10000 },
   )
@@ -110,26 +123,27 @@ export async function createProjectAndNavigate(page: Page, prefix = 'Test') {
 }
 
 export function extractProjectId(url: string): number | null {
-  const match = url.match(/\/user\/(\d+)\//)
+  const match = new URL(url).pathname.match(/^\/[^/]+\/(\d+)(\/|$)/)
   return match ? Number(match[1]) : null
 }
 
-export async function openProjectMenu(page: Page, projectName: string) {
-  const row = page.getByTestId(`project-row-${projectName}`)
-  await row.first().waitFor({ state: 'visible', timeout: 10000 })
-  await row.first().getByTestId('project-menu-trigger').click({ force: true })
+export async function openProjectPicker(page: Page) {
+  await page.getByTestId('project-select-trigger').click()
+}
+
+export async function openArchiveInProjectPicker(page: Page) {
+  await openProjectPicker(page)
+  await page.getByTestId('project-archive-toggle').click()
 }
 
 // ── Navigation ──
 
-export async function navigateToKanban(page: Page, projectName: string) {
-  await openProjectMenu(page, projectName)
+export async function navigateToKanban(page: Page) {
   await page.getByRole('link', { name: /kanban/i }).click()
   await page.waitForURL(/\/kanban/, { timeout: 10000 })
 }
 
-export async function navigateToGraph(page: Page, projectName: string) {
-  await openProjectMenu(page, projectName)
+export async function navigateToGraph(page: Page) {
   await page.getByRole('link', { name: /graph/i }).click()
   await page.waitForURL(/\/graph/, { timeout: 10000 })
 }
@@ -185,24 +199,6 @@ export async function addTagToTaskViaApi(page: Page, tagId: number, taskId: numb
   const token = await apiToken(page)
   await page.request.patch(`${API_URL}/module/tags/toggle`, {
     data: { tagId, taskId },
-    headers: { Authorization: `Bearer ${token}` },
-  })
-}
-
-/** The user's UI settings (the `__settings__` preferences). */
-export async function getUiSettingsViaApi(page: Page): Promise<Record<string, unknown>> {
-  const token = await apiToken(page)
-  const response = await page.request.get(`${API_URL}/module/ui-preferences`, {
-    headers: { Authorization: `Bearer ${token}` },
-  })
-  return (await response.json()).response?.__settings__ ?? {}
-}
-
-/** Replaces the user's UI settings (the `__settings__` preferences). Shared by all tests of the user. */
-export async function setUiSettingsViaApi(page: Page, settings: Record<string, unknown>) {
-  const token = await apiToken(page)
-  await page.request.put(`${API_URL}/module/ui-preferences`, {
-    data: { __settings__: settings },
     headers: { Authorization: `Bearer ${token}` },
   })
 }

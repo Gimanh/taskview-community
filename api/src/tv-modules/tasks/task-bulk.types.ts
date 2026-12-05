@@ -158,3 +158,11 @@ export type TaskBulkAfterResponseArgs = {
     completed: number[];
     operation: TaskBulkOperation;
 };
+
+export type TaskBulkOrderedRow = { id: number };
+
+/** rows as the database returned them, to be put in the order the tasks were named in the request */
+export type TaskBulkOrderArgs<Row extends TaskBulkOrderedRow> = {
+    taskIds: number[];
+    rows: Row[];
+};

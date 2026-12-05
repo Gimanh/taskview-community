@@ -22,6 +22,7 @@ import { DEFAULT_ID } from '@/types/app.types'
 import { type TasksApplyRemoteArgs, type TasksStoreState } from '@/types/tasks.types'
 import { useTagsStore } from './tag.store'
 import { hasActiveFilters, isNotNullable, logError } from '@/helpers/Helper'
+import { isTransientRequestError } from '@/helpers/rateLimit'
 
 export const useTasksStore = defineStore('tasks', {
   state(): TasksStoreState {
@@ -40,6 +41,7 @@ export const useTasksStore = defineStore('tasks', {
         goalId: -1,
       },
       loading: false,
+      loadFailure: null,
     }
   },
   actions: {
@@ -49,6 +51,7 @@ export const useTasksStore = defineStore('tasks', {
 
     resetTasks() {
       this.tasks = []
+      this.loadFailure = null
     },
 
     removeTasksOfList(listId: number) {
@@ -195,12 +198,17 @@ export const useTasksStore = defineStore('tasks', {
 
       const tasks = await $tvApi.tasks
         .fetch(searchParams)
-        .catch(logError)
+        .catch((error: unknown) => {
+          logError(error)
+          const stillAsked = +this.fetchRules.goalId === searchParams.goalId && +this.fetchRules.currentListId === searchParams.componentId
+          if (stillAsked) this.loadFailure = { at: Date.now(), transient: isTransientRequestError(error) }
+        })
         .finally(() => {
           this.loading = false
         })
       if (!tasks) return false
 
+      this.loadFailure = null
       this.fetchRules.endOfTasks = tasks.length < 1
       if (!this.fetchRules.endOfTasks) {
         this.fetchRules.currentPage++

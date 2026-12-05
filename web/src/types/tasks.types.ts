@@ -28,6 +28,14 @@ export type TasksStoreState = {
         filters: TaskFilters;
     };
     loading: boolean;
+    /** the last load of a page of tasks failed; cleared by a load that succeeds and by a reset of the list */
+    loadFailure: TasksLoadFailure | null;
+};
+
+export type TasksLoadFailure = {
+    at: number;
+    /** may pass by itself (no answer, too many requests, an error of the server), so the page is asked for again */
+    transient: boolean;
 };
 
 export const PRIORITY_COLORS = {

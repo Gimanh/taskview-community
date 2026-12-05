@@ -1,10 +1,13 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
-import { TASK_BULK_MAX_TASKS, type TaskBulkOperation } from 'taskview-api'
+import { TASK_BULK_MAX_TASKS, type TaskArgBulk, type TaskBulkOperation, type TaskResponseBulk } from 'taskview-api'
 import { $tvApi } from '@/plugins/axios'
 import { logError } from '@/helpers/Helper'
+import { rateLimitWaitSeconds } from '@/helpers/rateLimit'
 import type { TaskBulkSummary } from '@/types/task-bulk.types'
 import { useTasksStore } from './tasks.store'
+
+const RATE_LIMIT_RETRIES = 3
 
 export const useTaskBulkStore = defineStore('taskBulk', () => {
   const tasksStore = useTasksStore()
@@ -41,6 +44,24 @@ export const useTaskBulkStore = defineStore('taskBulk', () => {
       : [...selectedIds.value, taskId]
   }
 
+  // The API limits requests per minute and a large selection is many requests: when it answers "too many",
+  // the chunk waits for as long as it was told to and goes again, instead of being reported as failed
+  async function sendChunk(args: TaskArgBulk): Promise<TaskResponseBulk | null> {
+    for (let attempt = 0; attempt <= RATE_LIMIT_RETRIES; attempt++) {
+      try {
+        return await $tvApi.tasks.bulk(args)
+      } catch (error) {
+        const waitSeconds = rateLimitWaitSeconds(error)
+        if (waitSeconds === null || attempt === RATE_LIMIT_RETRIES) {
+          logError(error)
+          return null
+        }
+        await new Promise((resolve) => setTimeout(resolve, waitSeconds * 1000))
+      }
+    }
+    return null
+  }
+
   async function run(operation: TaskBulkOperation): Promise<TaskBulkSummary | null> {
     if (running.value || !selectedIds.value.length) return null
     running.value = true
@@ -49,7 +70,7 @@ export const useTaskBulkStore = defineStore('taskBulk', () => {
 
     for (let from = 0; from < taskIds.length; from += TASK_BULK_MAX_TASKS) {
       const chunk = taskIds.slice(from, from + TASK_BULK_MAX_TASKS)
-      const result = await $tvApi.tasks.bulk({ taskIds: chunk, operation }).catch(logError)
+      const result = await sendChunk({ taskIds: chunk, operation })
       if (!result) {
         summary.skipped.failed = (summary.skipped.failed ?? 0) + chunk.length
         continue

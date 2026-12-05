@@ -1,15 +1,12 @@
 import axios from 'axios';
 import { createHash, randomBytes } from 'crypto';
-import fs from 'fs/promises';
 import type http from 'http';
-import { join } from 'path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import App from '../../../App';
 import { Database } from '../../../modules/db';
 
 const port = 1810;
 const url = `http://localhost:${port}`;
-const MIGRATION_DIR = join(__dirname, '../../../migrations/taskview/sql/1.64.0');
 
 const LOGIN = 'test@mail.dest';
 const PASSWORD = 'user1!#Q';
@@ -90,17 +87,6 @@ describe('OAuth 2.1 authorization server', () => {
     beforeAll(async () => {
         // Registration is opt-in; the suite exercises it, so switch it on.
         process.env.OAUTH_DYNAMIC_REGISTRATION = 'true';
-
-        const db = Database.getInstance();
-        const client = await db.getClient();
-
-        // Apply migration 1.64.0 for real. The scripts are idempotent, and the
-        // app's own runner is not usable here: it replays from the recorded
-        // version and swallows SQL errors, so it would hide a broken script.
-        for (const file of (await fs.readdir(MIGRATION_DIR)).sort()) {
-            await client.query(await fs.readFile(join(MIGRATION_DIR, file), 'utf-8'));
-        }
-        client.release();
 
         server = new App(port).listen();
 

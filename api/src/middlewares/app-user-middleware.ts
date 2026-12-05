@@ -27,6 +27,7 @@ export const appUserMiddleware = async (req: Request, res: Response, next: NextF
                 req.appUser.setUserDataFromDb(userData);
                 req.appUser.setHasActiveToken(true);
                 req.appUser.setApiTokenAuth(record.allowedPermissions, record.allowedGoalIds);
+                req.appUser.setApiTokenId(record.id);
             } else {
                 req.appUser = new AppUser();
             }

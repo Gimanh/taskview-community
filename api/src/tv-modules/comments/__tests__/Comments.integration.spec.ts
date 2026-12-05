@@ -1,9 +1,7 @@
 import axios, { type AxiosInstance } from 'axios';
 import { hashSync } from 'bcryptjs';
 import { and, eq, inArray } from 'drizzle-orm';
-import fs from 'fs/promises';
 import http from 'http';
-import { join } from 'path';
 import {
     CollaborationUsersSchema,
     CommentFilesSchema,
@@ -26,7 +24,6 @@ vi.mock('emailjs', () => ({
 }));
 
 const port = 1837;
-const MIGRATION_DIR = join(__dirname, '../../../migrations/taskview/sql/1.78.0');
 const OWNER_LOGIN = 'test@mail.dest';
 const PASSWORD = 'user1!#Q';
 const RUN = Date.now();
@@ -146,16 +143,6 @@ async function notificationsOf(commentId: number, expected: number) {
 
 describe('Comments module', () => {
     beforeAll(async () => {
-        const client = await Database.getInstance().getClient();
-        // Integration specs run in parallel and re-apply migration SQL; an advisory lock keeps the DDL from racing.
-        await client.query('SELECT pg_advisory_lock(1401067)');
-        try {
-            const files = (await fs.readdir(MIGRATION_DIR)).filter((file) => /^\d/.test(file)).sort();
-            for (const file of files) await client.query(await fs.readFile(join(MIGRATION_DIR, file), 'utf-8'));
-        } finally {
-            await client.query('SELECT pg_advisory_unlock(1401067)');
-            client.release();
-        }
 
         // The spec posts far more comments per minute than a person would
         process.env.COMMENTS_RATE_LIMIT_PER_MINUTE = '0';
@@ -1264,14 +1251,6 @@ describe('Comments module', () => {
 
     describe('new projects', () => {
         it('grants the comment permissions to the default roles', async () => {
-            const client = await Database.getInstance().getClient();
-            try {
-                await client.query('SELECT pg_advisory_lock(1401067)');
-                await client.query(await fs.readFile(join(MIGRATION_DIR, 'all-triggers.sql'), 'utf-8'));
-            } finally {
-                await client.query('SELECT pg_advisory_unlock(1401067)');
-                client.release();
-            }
             const goal = await api.post('/module/goals', { name: `comments-it-roles-${RUN}` }, owner);
             const newGoalId: number = goal.data.response.id;
             try {

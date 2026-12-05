@@ -4,6 +4,8 @@ import { Database } from '../../modules/db';
 import { TasksRepository } from './TasksRepository';
 import type {
     TaskBulkAssignee,
+    TaskBulkOrderArgs,
+    TaskBulkOrderedRow,
     TaskBulkRemoveAssigneesArgs,
     TaskBulkRow,
     TaskBulkStatusUpdateArgs,
@@ -19,8 +21,13 @@ import type {
 export class TaskBulkRepository {
     private readonly db = Database.getInstance();
 
+    private inOrderOf<Row extends TaskBulkOrderedRow>(args: TaskBulkOrderArgs<Row>): Row[] {
+        const position = new Map(args.taskIds.map((taskId, index) => [taskId, index]));
+        return [...args.rows].sort((left, right) => (position.get(left.id) ?? 0) - (position.get(right.id) ?? 0));
+    }
+
     async fetchRows(taskIds: number[]): Promise<TaskBulkRow[]> {
-        return this.db.dbDrizzle
+        const rows = await this.db.dbDrizzle
             .select({
                 id: TasksSchema.id,
                 goalId: TasksSchema.goalId,
@@ -30,16 +37,19 @@ export class TaskBulkRepository {
             })
             .from(TasksSchema)
             .where(inArray(TasksSchema.id, taskIds));
+        return this.inOrderOf({ taskIds, rows });
     }
 
     async fetchTasks(taskIds: number[]): Promise<TasksSchemaTypeForSelect[]> {
         if (taskIds.length === 0) return [];
-        return this.db.dbDrizzle.select().from(TasksSchema).where(inArray(TasksSchema.id, taskIds));
+        const rows = await this.db.dbDrizzle.select().from(TasksSchema).where(inArray(TasksSchema.id, taskIds));
+        return this.inOrderOf({ taskIds, rows });
     }
 
     async updateFields(args: TaskBulkUpdateArgs): Promise<TasksSchemaTypeForSelect[]> {
         if (args.taskIds.length === 0) return [];
-        return this.db.dbDrizzle.update(TasksSchema).set(args.changes).where(inArray(TasksSchema.id, args.taskIds)).returning();
+        const rows = await this.db.dbDrizzle.update(TasksSchema).set(args.changes).where(inArray(TasksSchema.id, args.taskIds)).returning();
+        return this.inOrderOf({ taskIds: args.taskIds, rows });
     }
 
     /**
@@ -69,7 +79,7 @@ export class TaskBulkRepository {
                 .set({ statusId: args.statusId, ...(orders.size > 0 ? { kanbanOrder: this.orderByTask(orders) } : {}) })
                 .where(inArray(TasksSchema.id, args.taskIds))
                 .returning();
-            return { updated, orders };
+            return { updated: this.inOrderOf({ taskIds: args.taskIds, rows: updated }), orders };
         });
     }
 
@@ -98,6 +108,6 @@ export class TaskBulkRepository {
 
     async deleteTasks(taskIds: number[]): Promise<number[]> {
         const deleted = await this.db.dbDrizzle.delete(TasksSchema).where(inArray(TasksSchema.id, taskIds)).returning({ id: TasksSchema.id });
-        return deleted.map((row) => row.id);
+        return this.inOrderOf({ taskIds, rows: deleted }).map((row) => row.id);
     }
 }
