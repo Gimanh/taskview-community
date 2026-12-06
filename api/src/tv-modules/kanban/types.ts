@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import { z } from 'zod';
 import { StringToNumber } from '../../types/app.types';
 import type { GoalPermissionType } from '../../types/auth.types';
+import type { TaskTransaction } from '../tasks/tasks.server.types';
 
 // ============ Arktype schemas ============
 
@@ -54,7 +55,34 @@ export type KanbanReorderStatusesResult =
 
 export type StatusBelongsToGoalArgs = { statusId: number; goalId: number };
 
-export type KanbanGoalTaskArgs = { taskId: number; goalId: number };
+export type KanbanDeleteStatusArgs = { id: number; goalId: number };
+
+export type KanbanPlaceTaskArgs = {
+    goalId: number;
+    /** null: the backlog */
+    columnId: number | null;
+    taskId: number;
+    /** the task right above the place of the drop, when there is one */
+    prevTaskId: number | null;
+    /** the task right below the place of the drop, when there is one */
+    nextTaskId: number | null;
+};
+
+export type KanbanColumnPlace = { id: number; kanbanOrder: number };
+
+export type KanbanColumnPlacesArgs = {
+    tx: TaskTransaction;
+    goalId: number;
+    columnId: number | null;
+};
+
+export type KanbanSpreadColumnArgs = {
+    tx: TaskTransaction;
+    /** the tasks of the column from the top down; not empty */
+    column: KanbanColumnPlace[];
+};
+
+export type KanbanOrderGap = { lower: number; upper: number };
 
 export type KanbanStatusInDb = {
     id: number;

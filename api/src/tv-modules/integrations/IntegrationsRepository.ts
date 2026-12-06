@@ -131,10 +131,10 @@ export class IntegrationsRepository {
         sourceUrl?: string | null,
     ): Promise<IntegrationTaskMapSchemaTypeForSelect | false> {
         const tasksRepo = new TasksRepository();
-        const kanbanOrder = await tasksRepo.getNextKanbanOrder(goalId);
 
-        const result = await callWithCatch(async () => {
-            const [task] = await this.db.dbDrizzle.insert(TasksSchema).values({
+        const result = await callWithCatch(() => this.db.dbDrizzle.transaction(async (tx) => {
+            const kanbanOrder = await tasksRepo.takeTopPlace({ tx, goalId });
+            const [task] = await tx.insert(TasksSchema).values({
                 goalId,
                 description,
                 complete: complete ?? false,
@@ -142,14 +142,14 @@ export class IntegrationsRepository {
                 kanbanOrder,
                 sourceUrl: sourceUrl || null,
             }).returning();
-            const [mapping] = await this.db.dbDrizzle.insert(IntegrationTaskMapSchema).values({
+            const [mapping] = await tx.insert(IntegrationTaskMapSchema).values({
                 integrationId,
                 taskId: task.id,
                 issueNumber,
                 issueState,
             }).returning();
             return mapping;
-        });
+        }));
         if (!result) return false;
         return result;
     }
@@ -299,7 +299,7 @@ export class IntegrationsRepository {
     }
 
     async createTasksAndMappingsBatch(
-        items: Array<{ goalId: number; description: string; integrationId: number; issueNumber: number; issueState: string; note: string | null; complete: boolean; kanbanOrder: number; sourceUrl: string | null }>,
+        items: Array<{ goalId: number; description: string; integrationId: number; issueNumber: number; issueState: string; note: string | null; complete: boolean; sourceUrl: string | null }>,
     ): Promise<number> {
         if (items.length === 0) return 0;
         let created = 0;
@@ -307,19 +307,20 @@ export class IntegrationsRepository {
 
         for (let i = 0; i < items.length; i += BATCH_SIZE) {
             const batch = items.slice(i, i + BATCH_SIZE);
-            const result = await callWithCatch(async () => {
-                const tasks = await this.db.dbDrizzle.insert(TasksSchema).values(
-                    batch.map((item) => ({
+            const result = await callWithCatch(() => this.db.dbDrizzle.transaction(async (tx) => {
+                const top = await new TasksRepository().takeTopPlace({ tx, goalId: batch[0].goalId });
+                const tasks = await tx.insert(TasksSchema).values(
+                    batch.map((item, index) => ({
                         goalId: item.goalId,
                         description: item.description,
                         complete: item.complete,
                         note: item.note,
-                        kanbanOrder: item.kanbanOrder,
+                        kanbanOrder: top - index * TasksRepository.KANBAN_ORDER_GAP,
                         sourceUrl: item.sourceUrl,
                     })),
                 ).returning({ id: TasksSchema.id });
 
-                await this.db.dbDrizzle.insert(IntegrationTaskMapSchema).values(
+                await tx.insert(IntegrationTaskMapSchema).values(
                     tasks.map((task, idx) => ({
                         integrationId: batch[idx].integrationId,
                         taskId: task.id,
@@ -329,7 +330,7 @@ export class IntegrationsRepository {
                 );
 
                 return tasks.length;
-            });
+            }));
             if (result) created += result;
         }
 

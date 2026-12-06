@@ -1,6 +1,7 @@
 import { type } from 'arktype';
 import type { TaskItemInDb } from '../../types/tasks.types';
 import type { TasksSchemaTypeForSelect } from 'taskview-db-schemas';
+import type { Database } from '../../modules/db';
 import { GoalPermissions } from '../../types/auth.types';
 import type { GoalPermissionsChecker } from '../../core/GoalPermissionsChecker';
 
@@ -181,6 +182,18 @@ export const TASK_CREATABLE_COLUMNS = [
     'nodeGraphPosition',
     'estimateValue',
 ] as const satisfies ReadonlyArray<keyof TaskArgAdd>;
+
+export type TaskTransaction = Parameters<Parameters<Database['dbDrizzle']['transaction']>[0]>[0];
+
+export type TaskTopPlaceArgs = {
+    tx: TaskTransaction;
+    goalId: number;
+};
+
+export type TaskUpdateAtTopArgs = {
+    data: TaskArgUpdate;
+    goalId: number;
+};
 
 export type TaskInsertArgs = {
     data: TaskArgAdd;

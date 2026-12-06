@@ -6,7 +6,6 @@ import { logError } from '../../utils/api';
 import { $logger } from '../../modules/logget';
 
 import { IntegrationsRepository } from './IntegrationsRepository';
-import { TasksRepository } from '../tasks/TasksRepository';
 import type { IntegrationsSchemaTypeForSelect } from 'taskview-db-schemas';
 import {
     INTEGRATIONS_OAUTH_STATE_TTL_SECONDS,
@@ -271,7 +270,7 @@ export class IntegrationsManager {
             await this.repository.backfillSourceUrls(integrationId, issueUrlPrefix).catch(logError);
         }
 
-        type NewIssueItem = { goalId: number; description: string; integrationId: number; issueNumber: number; issueState: string; note: string | null; complete: boolean; kanbanOrder: number; sourceUrl: string | null };
+        type NewIssueItem = { goalId: number; description: string; integrationId: number; issueNumber: number; issueState: string; note: string | null; complete: boolean; sourceUrl: string | null };
         const newItems: NewIssueItem[] = [];
 
         if (integration.provider === 'github') {
@@ -297,7 +296,6 @@ export class IntegrationsManager {
                     issueState: issue.state === 'open' ? 'open' : 'closed',
                     note: issue.body ?? null,
                     complete: issue.state === 'closed',
-                    kanbanOrder: 0,
                     sourceUrl: `${GITHUB_BASE_URL}/${integration.repoFullName}/issues/${issue.number}`,
                 });
             }
@@ -325,7 +323,6 @@ export class IntegrationsManager {
                     issueState: isClosed ? 'closed' : 'open',
                     note: issue.description ?? null,
                     complete: isClosed,
-                    kanbanOrder: 0,
                     sourceUrl: `${GITLAB_BASE_URL}/${integration.repoFullName}/-/issues/${issue.iid}`,
                 });
             }
@@ -353,29 +350,15 @@ export class IntegrationsManager {
                     issueState: isClosed ? 'closed' : 'open',
                     note: issue.body ?? null,
                     complete: isClosed,
-                    kanbanOrder: 0,
                     sourceUrl: `${issueUrlPrefix}${issue.number}`,
                 });
             }
         }
 
-        // Issues come newest-first from API.
-        // Reverse so oldest is inserted first (lower ID) and newest last (higher ID).
-        // This way list view (ORDER BY id DESC) shows newest first.
-        // Assign kanbanOrder so newest = smallest (appears first in kanban).
-        // Issues come newest-first from API.
-        // Reverse so oldest is inserted first (lower ID) and newest last (higher ID).
-        // List view (ORDER BY id DESC) shows newest first.
-        // Assign kanbanOrder: each next item goes further into minus from current min.
-        // Newest (last in array) gets the smallest value → appears first in kanban.
-        if (newItems.length > 0) {
-            newItems.reverse();
-            const { KANBAN_ORDER_GAP } = TasksRepository;
-            const min = await this.user.tasksManager.repository.fetchTaskWithMinKanbanOrder(integration.projectId, null);
-            for (let i = 0; i < newItems.length; i++) {
-                newItems[i].kanbanOrder = (min ?? 0) - KANBAN_ORDER_GAP * (i + 1);
-            }
-        }
+        // Issues come newest-first from the API. Reversed, the oldest is inserted first (lower id) and the newest last,
+        // so the list (ORDER BY id DESC) shows the newest first. The repository puts each next one higher on the
+        // board, so the newest is on top there too.
+        newItems.reverse();
 
         const created = await this.repository.createTasksAndMappingsBatch(newItems);
         await this.repository.updateLastSyncedAt(integrationId);

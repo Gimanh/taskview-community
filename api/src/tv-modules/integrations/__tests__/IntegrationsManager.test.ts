@@ -39,8 +39,7 @@ const GITEA_API = 'https://gitea.com/api/v1'
 const NONCE = 'a'.repeat(64)
 const nonceHash = (nonce: string) => createHash('sha256').update(nonce).digest('hex')
 
-const fetchMinKanban = vi.fn()
-const userStub = { tasksManager: { repository: { fetchTaskWithMinKanbanOrder: fetchMinKanban } } } as unknown as AppUserStub
+const userStub = { tasksManager: { repository: {} } } as unknown as AppUserStub
 
 const integration = (overrides: Partial<IntegrationsSchemaTypeForSelect> = {}): IntegrationsSchemaTypeForSelect => ({
     id: 11,
@@ -83,7 +82,6 @@ beforeEach(() => {
     for (const fn of Object.values(repositoryMock)) fn.mockResolvedValue(true)
     repositoryMock.fetchMappingsByIntegrationId.mockResolvedValue([])
     repositoryMock.createTasksAndMappingsBatch.mockImplementation(async (items: unknown[]) => items.length)
-    fetchMinKanban.mockResolvedValue(null)
 })
 
 afterEach(() => {
@@ -208,9 +206,8 @@ describe('access tokens (via fetchRepos)', () => {
 describe('syncIssues', () => {
     const ghIssue = (n: number, state: 'open' | 'closed' = 'open') => ({ number: n, title: `t${n}`, body: `b${n}`, state, html_url: '' })
 
-    it('inserts new issues oldest-first with descending kanban order below the current minimum', async () => {
+    it('hands new issues to the repository oldest-first, which puts each next one higher on the board', async () => {
         repositoryMock.fetchById.mockResolvedValue(integration())
-        fetchMinKanban.mockResolvedValue(-100)
         nock(GITHUB_API).get('/repos/o/r/issues').query((q) => q.since === undefined)
             .reply(200, [ghIssue(3, 'closed'), ghIssue(2), ghIssue(1)])
 
@@ -218,8 +215,6 @@ describe('syncIssues', () => {
 
         const items = repositoryMock.createTasksAndMappingsBatch.mock.calls[0][0]
         expect(items.map((i: { issueNumber: number }) => i.issueNumber)).toEqual([1, 2, 3])
-        const gap = TasksRepository.KANBAN_ORDER_GAP
-        expect(items.map((i: { kanbanOrder: number }) => i.kanbanOrder)).toEqual([-100 - gap, -100 - gap * 2, -100 - gap * 3])
         expect(items[2]).toMatchObject({
             goalId: 42, description: 't3', note: 'b3', complete: true, issueState: 'closed',
             sourceUrl: 'https://github.com/o/r/issues/3',
