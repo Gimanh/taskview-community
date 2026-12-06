@@ -44,6 +44,8 @@ const userStub = { tasksManager: { repository: {} } } as unknown as AppUserStub
 const integration = (overrides: Partial<IntegrationsSchemaTypeForSelect> = {}): IntegrationsSchemaTypeForSelect => ({
     id: 11,
     provider: 'github',
+    authType: 'oauth',
+    installationId: null,
     accessTokenEncrypted: encrypt('gh-token'),
     refreshTokenEncrypted: null,
     repoExternalId: null,
@@ -94,7 +96,7 @@ describe('OAuth state', () => {
         jwt.sign({ userId: 7, projectId: 42, provider: 'github', nonceHash: nonceHash(nonce), ...overrides }, process.env.JWT_SIGN as string)
 
     it('puts only the hash of the nonce into the state', () => {
-        const url = manager.getOAuthUrl({ provider: 'github', projectId: 42, userId: 7, nonce: NONCE })
+        const url = manager.getOAuthUrl({ provider: 'github', projectId: 42, userId: 7, nonce: NONCE, authType: 'oauth' })
         const state = new URL(url).searchParams.get('state') as string
         const payload = jwt.verify(state, process.env.JWT_SIGN as string) as Record<string, unknown>
 

@@ -36,6 +36,9 @@ export type IntegrationsArgSelectRepo = typeof IntegrationsArkTypeSelectRepo.inf
 export const IntegrationProviderArkType = type("'github' | 'gitlab' | 'gitea'");
 export type IntegrationProvider = typeof IntegrationProviderArkType.infer;
 
+export const IntegrationAuthTypeArkType = type("'oauth' | 'github_app'");
+export type IntegrationAuthType = typeof IntegrationAuthTypeArkType.infer;
+
 export const INTEGRATIONS_OAUTH_NONCE_COOKIE = 'tv_integrations_oauth';
 export const INTEGRATIONS_OAUTH_NONCE_PATH = '/module/integrations/oauth';
 export const INTEGRATIONS_OAUTH_STATE_TTL_SECONDS = 600;
@@ -45,6 +48,7 @@ export type OAuthStatePayload = {
     projectId: number;
     provider: IntegrationProvider;
     nonceHash: string;
+    authType?: IntegrationAuthType;
 };
 
 export type GetOAuthUrlArgs = {
@@ -52,6 +56,7 @@ export type GetOAuthUrlArgs = {
     projectId: number;
     userId: number;
     nonce: string;
+    authType: IntegrationAuthType;
 };
 
 export type VerifyOAuthStateArgs = {
@@ -131,10 +136,113 @@ export type ResolveIntegrationProjectArgs = {
 
 export type IntegrationPublic = Pick<
     IntegrationsSchemaTypeForSelect,
-    'id' | 'provider' | 'repoFullName' | 'repoExternalId' | 'projectId' | 'isActive' | 'createdAt' | 'updatedAt'
+    'id' | 'provider' | 'authType' | 'repoFullName' | 'repoExternalId' | 'projectId' | 'isActive' | 'createdAt' | 'updatedAt'
 >;
 
 export type IntegrationsTasksCompleteArgs = {
     taskIds: number[];
     complete: boolean;
+};
+
+export type IntegrationsCreateWithTokenArgs = {
+    provider: IntegrationProvider;
+    authType: IntegrationAuthType;
+    projectId: number;
+    accessTokenEncrypted: string;
+    refreshTokenEncrypted: string | null;
+};
+
+export type GitHubAppConfig = {
+    clientId: string;
+    clientSecret: string;
+    slug: string;
+    privateKey: string;
+    webhookSecret: string;
+    callbackUrl: string;
+};
+
+export type GitHubAppInstallationTokenArgs = {
+    installationId: string;
+    repositoryId: string;
+};
+
+export type GitHubAppCachedToken = {
+    token: string;
+    expiresAt: number;
+};
+
+export type GitHubAppUserRepo = {
+    id: number;
+    full_name: string;
+    name: string;
+    private: boolean;
+    description: string | null;
+    html_url: string;
+    installationId: string;
+    canManageIssues: boolean;
+};
+
+export type GitHubAppRepoPermissions = {
+    admin?: boolean;
+    maintain?: boolean;
+    push?: boolean;
+    triage?: boolean;
+    pull?: boolean;
+};
+
+export type GitHubAppRepoResponse = Omit<GitHubAppUserRepo, 'installationId' | 'canManageIssues'> & {
+    permissions?: GitHubAppRepoPermissions;
+};
+
+export type GitHubAppFetchInstallationReposArgs = {
+    userAccessToken: string;
+    installationId: string;
+};
+
+export type IntegrationsConnectGitHubAppRepoArgs = {
+    integrationId: number;
+    repoFullName: string;
+    repoExternalId: string;
+    installationId: string;
+};
+
+export type IntegrationsSelectGitHubAppRepoArgs = {
+    integration: IntegrationsSchemaTypeForSelect;
+    repoExternalId: string;
+};
+
+export type GitHubAppInstallationReposArgs = {
+    installationId: string;
+    repoExternalIds: string[];
+};
+
+export type GitHubAppInstallationRepoArgs = {
+    installationId: string;
+    repoExternalId: string;
+};
+
+export type IntegrationIssueAction = 'opened' | 'edited' | 'closed' | 'reopened';
+
+export type IntegrationIssueEventArgs = {
+    integrations: IntegrationsSchemaTypeForSelect[];
+    action: IntegrationIssueAction | null;
+    sourceUrl: string;
+    issue: {
+        number: number;
+        title: string;
+        body: string | null;
+    };
+};
+
+export type IntegrationsConfig = {
+    githubApp: {
+        enabled: boolean;
+        installUrl: string | null;
+    };
+};
+
+export type IntegrationTasksSyncedArgs = {
+    goalId: number;
+    taskIds: number[];
+    kind: 'created' | 'updated';
 };

@@ -5,6 +5,7 @@ import type {
     IntegrationArgSelectRepo,
     IntegrationArgToggle,
     IntegrationResponseAdd,
+    IntegrationResponseConfig,
     IntegrationResponseDelete,
     IntegrationResponseFetch,
     IntegrationResponseRepos,
@@ -21,6 +22,12 @@ export default class TvIntegrationsApi extends TvApiBase {
             this.$axios.get<AppResponse<IntegrationResponseFetch>>(`${this.moduleUrl}`, {
                 params: { projectId },
             })
+        );
+    }
+
+    public async fetchConfig() {
+        return this.request(
+            this.$axios.get<AppResponse<IntegrationResponseConfig>>(`${this.moduleUrl}/config`)
         );
     }
 

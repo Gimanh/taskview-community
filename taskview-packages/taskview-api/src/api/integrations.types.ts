@@ -1,8 +1,11 @@
 export type IntegrationProvider = 'github' | 'gitlab' | 'gitea';
 
+export type IntegrationAuthType = 'oauth' | 'github_app';
+
 export type IntegrationItem = {
     id: number;
     provider: IntegrationProvider;
+    authType: IntegrationAuthType;
     repoFullName: string | null;
     repoExternalId: string | null;
     projectId: number;
@@ -41,6 +44,14 @@ export type RepoItem = {
     url: string;
 };
 
+export type IntegrationsConfig = {
+    githubApp: {
+        enabled: boolean;
+        installUrl: string | null;
+    };
+};
+
+export type IntegrationResponseConfig = IntegrationsConfig;
 export type IntegrationResponseAdd = IntegrationItem | null;
 export type IntegrationResponseFetch = IntegrationItem[];
 export type IntegrationResponseToggle = IntegrationItem | null;

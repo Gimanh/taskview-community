@@ -50,6 +50,9 @@ export interface AppEvents {
     'tag.deleted': { tagId: number; goalId: number; initiatorId: number };
     'list.deleted': { listId: number; goalId: number; initiatorId: number };
     'files.changed': { goalId: number; taskIds: number[]; initiatorId: number };
+    // Tasks written by a git integration (webhook or sync). Realtime only: it is not a user action,
+    // so automations, outgoing webhooks and notifications do not listen to it.
+    'integration.tasksSynced': { goalId: number; taskIds: number[]; kind: 'created' | 'updated' };
     [FileEvents.Uploaded]: FileEventPayload;
     [FileEvents.Renamed]: FileEventPayload;
     [FileEvents.Deleted]: FileEventPayload;

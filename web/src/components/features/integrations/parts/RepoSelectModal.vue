@@ -12,6 +12,14 @@
           :placeholder="t('integrations.searchRepos')"
           icon="i-lucide-search"
         />
+        <UAlert
+          v-if="installUrl"
+          color="neutral"
+          variant="subtle"
+          icon="i-lucide-info"
+          :description="t('integrations.githubAppMissingRepo')"
+          :actions="installActions"
+        />
         <div
           v-if="loading"
           class="flex items-center justify-center h-32"
@@ -66,15 +74,36 @@ import type { RepoItem } from 'taskview-api'
 const props = defineProps<{
   repos: RepoItem[]
   loading: boolean
+  installUrl?: string | null
 }>()
 
 const emit = defineEmits<{
   select: [repo: RepoItem]
+  refresh: []
 }>()
 
 const isOpen = defineModel<boolean>('open', { default: false })
 const { t } = useI18n()
 const search = ref('')
+
+const installActions = computed(() => [
+  {
+    label: t('integrations.githubAppConfigure'),
+    icon: 'i-lucide-external-link',
+    to: props.installUrl ?? undefined,
+    target: '_blank',
+    color: 'neutral' as const,
+    variant: 'outline' as const,
+  },
+  {
+    label: t('integrations.refreshRepos'),
+    icon: 'i-lucide-refresh-cw',
+    color: 'neutral' as const,
+    variant: 'outline' as const,
+    loading: props.loading,
+    onClick: () => emit('refresh'),
+  },
+])
 
 const filteredRepos = computed(() => {
   if (!search.value.trim()) return props.repos

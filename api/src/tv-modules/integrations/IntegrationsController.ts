@@ -10,14 +10,17 @@ import { GoalPermissions } from '../../types/auth.types';
 import { randomToken } from '../oauth/oauth.utils';
 import { IntegrationsRepository } from './IntegrationsRepository';
 import { verifyGitHubWebhookSignature, GITHUB_BASE_URL } from './providers/github.provider';
+import { getGitHubAppWebhookSecret, isGitHubAppConfigured } from './providers/github-app.provider';
 import { verifyGitLabWebhookToken, GITLAB_BASE_URL } from './providers/gitlab.provider';
 import { verifyGiteaWebhookSignature, GITEA_BASE_URL } from './providers/gitea.provider';
 import {
     INTEGRATIONS_OAUTH_NONCE_COOKIE,
     INTEGRATIONS_OAUTH_NONCE_PATH,
     INTEGRATIONS_OAUTH_STATE_TTL_SECONDS,
+    IntegrationAuthTypeArkType,
     IntegrationProviderArkType,
     type AppUserFromIdArgs,
+    type IntegrationIssueAction,
     type CanManageIntegrationsArgs,
     IntegrationsArkTypeAdd,
     IntegrationsArkTypeDelete,
@@ -33,6 +36,15 @@ const NONCE_COOKIE_OPTIONS = {
     secure: true,
     sameSite: 'lax' as const,
     path: INTEGRATIONS_OAUTH_NONCE_PATH,
+};
+
+const ISSUE_ACTIONS: IntegrationIssueAction[] = ['opened', 'edited', 'closed', 'reopened'];
+
+const GITLAB_ISSUE_ACTIONS: Record<string, IntegrationIssueAction> = {
+    open: 'opened',
+    update: 'edited',
+    close: 'closed',
+    reopen: 'reopened',
 };
 
 export default class IntegrationsController {
@@ -90,6 +102,14 @@ export default class IntegrationsController {
             if (provider instanceof type.errors) {
                 return res.status(400).send(provider.summary);
             }
+            const authType = IntegrationAuthTypeArkType(req.query.authType ?? 'oauth');
+            if (authType instanceof type.errors) {
+                return res.status(400).send(authType.summary);
+            }
+            if (authType === 'github_app' && (provider !== 'github' || !isGitHubAppConfigured())) {
+                integrationsDebugLog({ step: 'initiate:reject', data: 'GitHub App is not available' });
+                return res.status(400).send('GitHub App integration is not configured');
+            }
             const projectId = Number(req.query.projectId);
             if (!projectId || isNaN(projectId)) {
                 integrationsDebugLog({ step: 'initiate:reject', data: 'projectId is required' });
@@ -112,6 +132,7 @@ export default class IntegrationsController {
                 projectId,
                 userId: userPayload.userData.id,
                 nonce,
+                authType,
             });
             integrationsDebugLog({ step: 'initiate:redirect', data: { userId: userPayload.userData.id, url } });
             return res.redirect(url);
@@ -174,6 +195,10 @@ export default class IntegrationsController {
             return res.redirect(`${process.env.APP_URL}?oauth=error`);
         }
     };
+
+    private toIssueAction(action: unknown): IntegrationIssueAction | null {
+        return ISSUE_ACTIONS.includes(action as IntegrationIssueAction) ? (action as IntegrationIssueAction) : null;
+    }
 
     private async canManageIntegrations(args: CanManageIntegrationsArgs): Promise<boolean> {
         const checker = await args.user.permissionsFetcher.getCheckerForGoal(args.projectId);
@@ -244,7 +269,8 @@ export default class IntegrationsController {
             }
 
             const repo = new IntegrationsRepository();
-            const integrations = await repo.fetchAllActiveByRepoFullName(repoFullName);
+            const integrations = (await repo.fetchAllActiveByRepoFullName(repoFullName))
+                .filter((i) => i.authType !== 'github_app');
             if (integrations.length === 0) {
                 return res.status(404).send('Integration not found');
             }
@@ -260,55 +286,101 @@ export default class IntegrationsController {
                 return res.status(401).send('Invalid signature');
             }
 
-            const action = req.body.action as string;
             const issue = req.body.issue;
             if (!issue) {
                 return res.status(200).send('OK');
             }
 
-            const issueNumber = issue.number as number;
-            const issueTitle = issue.title as string;
-            const issueBody = (issue.body as string) || null;
-
-            for (const integration of integrations) {
-                const mapping = await repo.fetchMappingByIssueNumber(integration.id, issueNumber);
-
-                if (action === 'opened') {
-                    if (!mapping) {
-                        const repoFullName = req.body?.repository?.full_name;
-                        await repo.createTaskAndMapping(
-                            integration.projectId,
-                            issueTitle,
-                            integration.id,
-                            issueNumber,
-                            'open',
-                            issueBody,
-                            false,
-                            `${GITHUB_BASE_URL}/${repoFullName}/issues/${issueNumber}`,
-                        );
-                    }
-                } else if (action === 'edited') {
-                    if (mapping) {
-                        await repo.updateTaskTitleAndNote(mapping.taskId, issueTitle, issueBody);
-                    }
-                } else if (action === 'closed') {
-                    if (mapping) {
-                        await repo.updateTaskComplete(mapping.taskId, true);
-                        await repo.updateMappingState(mapping.id, 'closed');
-                    }
-                } else if (action === 'reopened') {
-                    if (mapping) {
-                        await repo.updateTaskComplete(mapping.taskId, false);
-                        await repo.updateMappingState(mapping.id, 'open');
-                    }
-                }
-            }
+            await req.appUser.integrationsManager.applyIssueEvent({
+                integrations,
+                action: this.toIssueAction(req.body.action),
+                sourceUrl: `${GITHUB_BASE_URL}/${repoFullName}/issues/${issue.number}`,
+                issue: {
+                    number: issue.number as number,
+                    title: issue.title as string,
+                    body: (issue.body as string) || null,
+                },
+            });
 
             return res.status(200).send('OK');
         } catch (err) {
             logError(err);
             return res.status(500).send('Webhook processing failed');
         }
+    };
+
+    handleGitHubAppWebhook = async (req: Request, res: Response) => {
+        try {
+            const secret = getGitHubAppWebhookSecret();
+            if (!secret) {
+                return res.status(404).send('GitHub App integration is not configured');
+            }
+
+            const signature = req.headers['x-hub-signature-256'] as string;
+            if (!signature) {
+                return res.status(401).send('Missing signature');
+            }
+            const rawBody = (req as any).rawBody as Buffer;
+            if (!rawBody || !verifyGitHubWebhookSignature(rawBody, signature, secret)) {
+                return res.status(401).send('Invalid signature');
+            }
+
+            const event = req.headers['x-github-event'] as string;
+            const action = req.body?.action as string;
+            const installationId = req.body?.installation?.id;
+            if (!installationId) {
+                return res.status(200).send('OK');
+            }
+            const manager = req.appUser.integrationsManager;
+
+            if (event === 'installation') {
+                if (action === 'deleted' || action === 'suspend') {
+                    await manager.onGitHubAppInstallationRemoved(String(installationId));
+                }
+                return res.status(200).send('OK');
+            }
+
+            if (event === 'installation_repositories') {
+                const removed = Array.isArray(req.body.repositories_removed) ? req.body.repositories_removed : [];
+                if (action === 'removed' && removed.length > 0) {
+                    await manager.onGitHubAppRepositoriesRemoved({
+                        installationId: String(installationId),
+                        repoExternalIds: removed.map((r: { id: number }) => String(r.id)),
+                    });
+                }
+                return res.status(200).send('OK');
+            }
+
+            const issue = req.body.issue;
+            const repository = req.body.repository;
+            if (event !== 'issues' || !issue || !repository?.id || !repository?.full_name) {
+                return res.status(200).send('OK');
+            }
+
+            const integrations = await manager.repository.fetchActiveGitHubAppByRepo({
+                installationId: String(installationId),
+                repoExternalId: String(repository.id),
+            });
+            await manager.applyIssueEvent({
+                integrations,
+                action: this.toIssueAction(action),
+                sourceUrl: `${GITHUB_BASE_URL}/${repository.full_name}/issues/${issue.number}`,
+                issue: {
+                    number: issue.number as number,
+                    title: issue.title as string,
+                    body: (issue.body as string) || null,
+                },
+            });
+
+            return res.status(200).send('OK');
+        } catch (err) {
+            logError(err);
+            return res.status(500).send('Webhook processing failed');
+        }
+    };
+
+    fetchConfig = async (req: Request, res: Response) => {
+        return res.tvJson(req.appUser.integrationsManager.getConfig());
     };
 
     handleGiteaWebhook = async (req: Request, res: Response) => {
@@ -352,42 +424,16 @@ export default class IntegrationsController {
                 return res.status(200).send('OK');
             }
 
-            const issueNumber = issue.number as number;
-            const issueTitle = issue.title as string;
-            const issueBody = (issue.body as string) || null;
-
-            for (const integration of integrations) {
-                const mapping = await repo.fetchMappingByIssueNumber(integration.id, issueNumber);
-
-                if (action === 'opened') {
-                    if (!mapping) {
-                        await repo.createTaskAndMapping(
-                            integration.projectId,
-                            issueTitle,
-                            integration.id,
-                            issueNumber,
-                            'open',
-                            issueBody,
-                            false,
-                            `${GITEA_BASE_URL}/${repoFullName}/issues/${issueNumber}`,
-                        );
-                    }
-                } else if (action === 'edited') {
-                    if (mapping) {
-                        await repo.updateTaskTitleAndNote(mapping.taskId, issueTitle, issueBody);
-                    }
-                } else if (action === 'closed') {
-                    if (mapping) {
-                        await repo.updateTaskComplete(mapping.taskId, true);
-                        await repo.updateMappingState(mapping.id, 'closed');
-                    }
-                } else if (action === 'reopened') {
-                    if (mapping) {
-                        await repo.updateTaskComplete(mapping.taskId, false);
-                        await repo.updateMappingState(mapping.id, 'open');
-                    }
-                }
-            }
+            await req.appUser.integrationsManager.applyIssueEvent({
+                integrations,
+                action: this.toIssueAction(req.body.action),
+                sourceUrl: `${GITEA_BASE_URL}/${repoFullName}/issues/${issue.number}`,
+                issue: {
+                    number: issue.number as number,
+                    title: issue.title as string,
+                    body: (issue.body as string) || null,
+                },
+            });
 
             return res.status(200).send('OK');
         } catch (err) {
@@ -434,44 +480,16 @@ export default class IntegrationsController {
                 return res.status(200).send('OK');
             }
 
-            const issueIid = attrs.iid as number;
-            const issueTitle = attrs.title as string;
-            const issueDescription = (attrs.description as string) || null;
-            const action = attrs.action as string;
-
-            for (const integration of integrations) {
-                const mapping = await repo.fetchMappingByIssueNumber(integration.id, issueIid);
-
-                if (action === 'open') {
-                    if (!mapping) {
-                        const repoPath = req.body?.project?.path_with_namespace;
-                        await repo.createTaskAndMapping(
-                            integration.projectId,
-                            issueTitle,
-                            integration.id,
-                            issueIid,
-                            'open',
-                            issueDescription,
-                            false,
-                            `${GITLAB_BASE_URL}/${repoPath}/-/issues/${issueIid}`,
-                        );
-                    }
-                } else if (action === 'update') {
-                    if (mapping) {
-                        await repo.updateTaskTitleAndNote(mapping.taskId, issueTitle, issueDescription);
-                    }
-                } else if (action === 'close') {
-                    if (mapping) {
-                        await repo.updateTaskComplete(mapping.taskId, true);
-                        await repo.updateMappingState(mapping.id, 'closed');
-                    }
-                } else if (action === 'reopen') {
-                    if (mapping) {
-                        await repo.updateTaskComplete(mapping.taskId, false);
-                        await repo.updateMappingState(mapping.id, 'open');
-                    }
-                }
-            }
+            await req.appUser.integrationsManager.applyIssueEvent({
+                integrations,
+                action: GITLAB_ISSUE_ACTIONS[attrs.action as string] ?? null,
+                sourceUrl: `${GITLAB_BASE_URL}/${req.body?.project?.path_with_namespace}/-/issues/${attrs.iid}`,
+                issue: {
+                    number: attrs.iid as number,
+                    title: attrs.title as string,
+                    body: (attrs.description as string) || null,
+                },
+            });
 
             return res.status(200).send('OK');
         } catch (err) {

@@ -21,6 +21,7 @@
           :label="t('integrations.add')"
           icon="i-lucide-plus"
           color="primary"
+          variant="soft"
           @click="isAddModalOpen = true"
         />
       </div>
@@ -51,7 +52,7 @@
         <div
           v-for="item in pendingIntegrations"
           :key="'pending-' + item.id"
-          class="flex items-center justify-between p-4 border border-dashed border-primary rounded-lg"
+          class="flex items-center justify-between p-4 border border-dashed border-primary rounded-2xl"
         >
           <div class="flex items-center gap-3">
             <UIcon
@@ -63,7 +64,7 @@
                 {{ t('integrations.pendingSelectRepo') }}
               </p>
               <p class="text-sm text-muted">
-                {{ INTEGRATION_PROVIDERS[item.provider].label }}
+                {{ integrationLabel(item) }}
               </p>
             </div>
           </div>
@@ -74,6 +75,7 @@
             <UButton
               :label="t('integrations.selectRepo')"
               color="primary"
+              variant="soft"
               size="sm"
               @click="openRepoSelect(item)"
             />
@@ -108,7 +110,9 @@
       v-model:open="isRepoSelectOpen"
       :repos="repos"
       :loading="reposLoading"
+      :install-url="pendingInstallUrl"
       @select="handleRepoSelect"
+      @refresh="refreshRepos"
     />
   </div>
 </template>
@@ -125,7 +129,7 @@ import { useGoalPermissions } from '@/composables/useGoalPermissions'
 import IntegrationItem from './parts/IntegrationItem.vue'
 import AddIntegrationModal from './parts/AddIntegrationModal.vue'
 import RepoSelectModal from './parts/RepoSelectModal.vue'
-import { INTEGRATION_PROVIDERS } from '@/components/features/integrations/integrationProviders'
+import { INTEGRATION_PROVIDERS, integrationLabel } from '@/components/features/integrations/integrationProviders'
 import type { IntegrationItem as IntegrationItemType, RepoItem } from 'taskview-api'
 
 const { t } = useI18n()
@@ -136,7 +140,7 @@ const goalsStore = useGoalsStore()
 const integrationsStore = useIntegrationsStore()
 
 const { canManageIntegrations } = useGoalPermissions()
-const { integrations, repos, reposLoading } = storeToRefs(integrationsStore)
+const { integrations, repos, reposLoading, githubAppInstallUrl } = storeToRefs(integrationsStore)
 const loading = ref(false)
 const isAddModalOpen = ref(false)
 const isRepoSelectOpen = ref(false)
@@ -182,10 +186,20 @@ onMounted(async () => {
   }
 })
 
+const pendingInstallUrl = computed(() =>
+  selectedPendingIntegration.value?.authType === 'github_app' ? githubAppInstallUrl.value : null,
+)
+
 async function openRepoSelect(item: IntegrationItemType) {
   selectedPendingIntegration.value = item
+  if (item.authType === 'github_app') integrationsStore.fetchConfig()
   await integrationsStore.fetchRepos(item.id)
   isRepoSelectOpen.value = true
+}
+
+async function refreshRepos() {
+  if (!selectedPendingIntegration.value) return
+  await integrationsStore.fetchRepos(selectedPendingIntegration.value.id)
 }
 
 async function handleToggle(item: IntegrationItemType) {

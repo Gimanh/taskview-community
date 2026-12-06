@@ -56,6 +56,16 @@ describe('RealtimeDispatcher tasks.changed', () => {
         ]);
     });
 
+    it('reports tasks a git integration created or updated', async () => {
+        eventBus.emit('integration.tasksSynced', { goalId: 10, taskIds: [5, 6], kind: 'created' });
+        eventBus.emit('integration.tasksSynced', { goalId: 10, taskIds: [7], kind: 'updated' });
+        await settle();
+        expect(broadcasts().map(({ data }) => data)).toEqual([
+            { goalId: 10, taskIds: [5, 6], kind: 'created' },
+            { goalId: 10, taskIds: [7], kind: 'updated' },
+        ]);
+    });
+
     it('resolves the project for tag and assignee changes', async () => {
         eventBus.emit('task.tagsChanged', { taskId: 8, tagId: 3, added: true, initiatorId: 1 });
         eventBus.emit('task.assigneesChanged', { taskId: 9, userIds: [], initiatorId: 1 });

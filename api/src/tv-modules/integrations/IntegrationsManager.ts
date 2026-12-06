@@ -4,6 +4,7 @@ import { encrypt, decrypt } from '../../utils/crypto';
 
 import { logError } from '../../utils/api';
 import { $logger } from '../../modules/logget';
+import { eventBus } from '../../core/EventBus';
 
 import { IntegrationsRepository } from './IntegrationsRepository';
 import type { IntegrationsSchemaTypeForSelect } from 'taskview-db-schemas';
@@ -11,8 +12,13 @@ import {
     INTEGRATIONS_OAUTH_STATE_TTL_SECONDS,
     type CompleteOAuthCallbackArgs,
     type GetOAuthUrlArgs,
+    type GitHubAppInstallationReposArgs,
+    type IntegrationIssueEventArgs,
+    type IntegrationTasksSyncedArgs,
     type IntegrationProvider,
     type IntegrationPublic,
+    type IntegrationsConfig,
+    type IntegrationsSelectGitHubAppRepoArgs,
     type IntegrationsArgAdd,
     type IntegrationsArgDelete,
     type IntegrationsArgFetch,
@@ -26,6 +32,15 @@ import {
 import { randomBytes } from 'crypto';
 import { safeCompareHex, sha256Hex } from '../oauth/oauth.utils';
 import { getGitHubOAuthUrl, exchangeGitHubCode, fetchGitHubRepos, fetchGitHubIssues, createGitHubWebhook, updateGitHubIssueState, GITHUB_BASE_URL } from './providers/github.provider';
+import {
+    exchangeGitHubAppCode,
+    fetchGitHubAppUserRepos,
+    forgetGitHubAppInstallationTokens,
+    getGitHubAppAuthorizeUrl,
+    getGitHubAppInstallationToken,
+    getGitHubAppInstallUrl,
+    isGitHubAppConfigured,
+} from './providers/github-app.provider';
 import { getGitLabOAuthUrl, exchangeGitLabCode, fetchGitLabRepos, fetchGitLabIssues, createGitLabWebhook, updateGitLabIssueState, refreshGitLabToken, GITLAB_BASE_URL } from './providers/gitlab.provider';
 import { getGiteaOAuthUrl, exchangeGiteaCode, fetchGiteaRepos, fetchGiteaIssues, createGiteaWebhook, updateGiteaIssueState, refreshGiteaToken, verifyGiteaToken, GITEA_BASE_URL } from './providers/gitea.provider';
 import { integrationsDebugLog } from './debugLog';
@@ -67,13 +82,14 @@ export class IntegrationsManager {
             projectId: args.projectId,
             provider: args.provider,
             nonceHash: sha256Hex(args.nonce),
+            authType: args.authType,
         };
         const state = jwt.sign(payload, process.env.JWT_SIGN as string, {
             expiresIn: INTEGRATIONS_OAUTH_STATE_TTL_SECONDS,
         });
 
         if (args.provider === 'github') {
-            return getGitHubOAuthUrl(state);
+            return args.authType === 'github_app' ? getGitHubAppAuthorizeUrl(state) : getGitHubOAuthUrl(state);
         } else if (args.provider === 'gitlab') {
             return getGitLabOAuthUrl(state);
         }
@@ -97,6 +113,7 @@ export class IntegrationsManager {
 
     async completeOAuthCallback(args: CompleteOAuthCallbackArgs): Promise<{ projectId: number; orgSlug: string }> {
         const { provider, code, payload } = args;
+        const authType = provider === 'github' && payload.authType === 'github_app' ? 'github_app' : 'oauth';
         $logger.debug({ provider }, '[integrations] completeOAuthCallback start');
 
         const userLogin = await this.repository.fetchUserLogin(payload.userId);
@@ -109,7 +126,9 @@ export class IntegrationsManager {
         let accessTokenEncrypted: string;
         let refreshTokenEncrypted: string | null = null;
 
-        if (provider === 'github') {
+        if (authType === 'github_app') {
+            accessTokenEncrypted = encrypt(await exchangeGitHubAppCode(code));
+        } else if (provider === 'github') {
             const accessToken = await exchangeGitHubCode(code);
             accessTokenEncrypted = encrypt(accessToken);
         } else if (provider === 'gitlab') {
@@ -126,12 +145,13 @@ export class IntegrationsManager {
         }
         integrationsDebugLog({ step: 'callback:tokens-encrypted' });
 
-        const created = await this.repository.createWithToken(
-            provider as IntegrationProvider,
-            payload.projectId,
+        const created = await this.repository.createWithToken({
+            provider: provider as IntegrationProvider,
+            authType,
+            projectId: payload.projectId,
             accessTokenEncrypted,
             refreshTokenEncrypted,
-        );
+        });
         if (!created) {
             integrationsDebugLog({ step: 'callback:db-insert-failed' });
             throw new Error('Failed to store integration record');
@@ -150,6 +170,18 @@ export class IntegrationsManager {
     async fetchRepos(integrationId: number): Promise<RepoItemForClient[]> {
         const integration = await this.repository.fetchById(integrationId);
         if (!integration || !integration.accessTokenEncrypted) return [];
+
+        if (integration.authType === 'github_app') {
+            const repos = await fetchGitHubAppUserRepos(decrypt(integration.accessTokenEncrypted));
+            return repos.filter((r) => r.canManageIssues).map((r) => ({
+                id: r.id,
+                fullName: r.full_name,
+                name: r.name,
+                isPrivate: r.private,
+                description: r.description,
+                url: r.html_url,
+            }));
+        }
 
         const accessToken = await this.getAccessToken(integration);
         if (!accessToken) return [];
@@ -193,6 +225,10 @@ export class IntegrationsManager {
         const integration = await this.repository.fetchById(data.integrationId);
         if (!integration) return false;
 
+        if (integration.authType === 'github_app') {
+            return this.selectGitHubAppRepo({ integration, repoExternalId: data.repoExternalId });
+        }
+
         const exists = await this.repository.existsRepoInProject(integration.projectId, data.repoFullName, data.integrationId);
         if (exists) {
             $logger.debug({ integrationId: data.integrationId, repoFullName: data.repoFullName, projectId: integration.projectId }, '[integrations] repo already connected to project, skipping');
@@ -208,9 +244,103 @@ export class IntegrationsManager {
         return result;
     }
 
+    private async selectGitHubAppRepo(args: IntegrationsSelectGitHubAppRepoArgs): Promise<IntegrationPublic | false> {
+        const { integration } = args;
+        if (integration.installationId || !integration.accessTokenEncrypted) return false;
+
+        const repos = await fetchGitHubAppUserRepos(decrypt(integration.accessTokenEncrypted));
+        const repo = repos.find((r) => String(r.id) === args.repoExternalId);
+        if (!repo || !repo.canManageIssues) {
+            $logger.error({ integrationId: integration.id }, '[integrations] GitHub App repo is not manageable by the connecting user');
+            return false;
+        }
+
+        const exists = await this.repository.existsRepoInProject(integration.projectId, repo.full_name, integration.id);
+        if (exists) return false;
+
+        const result = await this.repository.connectGitHubAppRepo({
+            integrationId: integration.id,
+            repoFullName: repo.full_name,
+            repoExternalId: String(repo.id),
+            installationId: repo.installationId,
+        });
+        if (result) {
+            this.syncIssues(integration.id).catch(logError);
+        }
+        return result;
+    }
+
+    getConfig(): IntegrationsConfig {
+        return {
+            githubApp: {
+                enabled: isGitHubAppConfigured(),
+                installUrl: getGitHubAppInstallUrl(),
+            },
+        };
+    }
+
+    async applyIssueEvent(args: IntegrationIssueEventArgs): Promise<void> {
+        const { action, issue } = args;
+        if (!action) return;
+
+        for (const integration of args.integrations) {
+            const mapping = await this.repository.fetchMappingByIssueNumber(integration.id, issue.number);
+
+            if (action === 'opened') {
+                if (mapping) continue;
+                const created = await this.repository.createTaskAndMapping(
+                    integration.projectId,
+                    issue.title,
+                    integration.id,
+                    issue.number,
+                    'open',
+                    issue.body,
+                    false,
+                    args.sourceUrl,
+                );
+                if (created) {
+                    this.emitTasksSynced({ goalId: integration.projectId, taskIds: [created.taskId], kind: 'created' });
+                }
+                continue;
+            }
+
+            if (!mapping) continue;
+
+            if (action === 'edited') {
+                await this.repository.updateTaskTitleAndNote(mapping.taskId, issue.title, issue.body);
+            } else if (action === 'closed') {
+                await this.repository.updateTaskComplete(mapping.taskId, true);
+                await this.repository.updateMappingState(mapping.id, 'closed');
+            } else if (action === 'reopened') {
+                await this.repository.updateTaskComplete(mapping.taskId, false);
+                await this.repository.updateMappingState(mapping.id, 'open');
+            }
+            this.emitTasksSynced({ goalId: integration.projectId, taskIds: [mapping.taskId], kind: 'updated' });
+        }
+    }
+
+    private emitTasksSynced(args: IntegrationTasksSyncedArgs): void {
+        if (args.taskIds.length === 0) return;
+        eventBus.emit('integration.tasksSynced', args);
+    }
+
+    async onGitHubAppInstallationRemoved(installationId: string): Promise<void> {
+        forgetGitHubAppInstallationTokens(installationId);
+        await this.repository.deactivateByInstallation(installationId);
+    }
+
+    async onGitHubAppRepositoriesRemoved(args: GitHubAppInstallationReposArgs): Promise<void> {
+        forgetGitHubAppInstallationTokens(args.installationId);
+        await this.repository.deactivateByInstallationRepos(args);
+    }
+
+    private hasCredentials(integration: IntegrationsSchemaTypeForSelect): boolean {
+        return integration.authType === 'github_app' ? !!integration.installationId : !!integration.accessTokenEncrypted;
+    }
+
     private async registerWebhook(integrationId: number): Promise<void> {
         const integration = await this.repository.fetchById(integrationId);
-        if (!integration || !integration.accessTokenEncrypted || !integration.repoFullName) return;
+        if (!integration || integration.authType === 'github_app' || !integration.accessTokenEncrypted || !integration.repoFullName) return;
 
         const apiUrl = process.env.API_URL;
         if (!apiUrl) return;
@@ -250,7 +380,7 @@ export class IntegrationsManager {
 
     async syncIssues(integrationId: number): Promise<number> {
         const integration = await this.repository.fetchById(integrationId);
-        if (!integration || !integration.accessTokenEncrypted || !integration.repoFullName) return 0;
+        if (!integration || !this.hasCredentials(integration) || !integration.repoFullName) return 0;
 
         const accessToken = await this.getAccessToken(integration);
         if (!accessToken) {
@@ -272,12 +402,14 @@ export class IntegrationsManager {
 
         type NewIssueItem = { goalId: number; description: string; integrationId: number; issueNumber: number; issueState: string; note: string | null; complete: boolean; sourceUrl: string | null };
         const newItems: NewIssueItem[] = [];
+        const updatedTaskIds: number[] = [];
 
         if (integration.provider === 'github') {
             const issues = await fetchGitHubIssues(accessToken, integration.repoFullName, since);
             for (const issue of issues) {
                 const existing = mappingsByIssueNumber.get(issue.number);
                 if (existing) {
+                    updatedTaskIds.push(existing.taskId);
                     const isClosed = issue.state === 'closed';
                     const targetState = isClosed ? 'closed' : 'open';
                     await this.repository.updateTaskComplete(existing.taskId, isClosed).catch(logError);
@@ -304,6 +436,7 @@ export class IntegrationsManager {
             for (const issue of issues) {
                 const existing = mappingsByIssueNumber.get(issue.iid);
                 if (existing) {
+                    updatedTaskIds.push(existing.taskId);
                     const isClosed = issue.state === 'closed';
                     const targetState = isClosed ? 'closed' : 'open';
                     await this.repository.updateTaskComplete(existing.taskId, isClosed).catch(logError);
@@ -331,6 +464,7 @@ export class IntegrationsManager {
             for (const issue of issues) {
                 const existing = mappingsByIssueNumber.get(issue.number);
                 if (existing) {
+                    updatedTaskIds.push(existing.taskId);
                     const isClosed = issue.state === 'closed';
                     const targetState = isClosed ? 'closed' : 'open';
                     await this.repository.updateTaskComplete(existing.taskId, isClosed).catch(logError);
@@ -363,6 +497,15 @@ export class IntegrationsManager {
         const created = await this.repository.createTasksAndMappingsBatch(newItems);
         await this.repository.updateLastSyncedAt(integrationId);
 
+        this.emitTasksSynced({ goalId: integration.projectId, taskIds: updatedTaskIds, kind: 'updated' });
+        if (created > 0) {
+            const knownTaskIds = new Set(existingMappings.map((m) => m.taskId));
+            const createdTaskIds = (await this.repository.fetchMappingsByIntegrationId(integrationId))
+                .map((m) => m.taskId)
+                .filter((taskId) => !knownTaskIds.has(taskId));
+            this.emitTasksSynced({ goalId: integration.projectId, taskIds: createdTaskIds, kind: 'created' });
+        }
+
         $logger.debug({ integrationId, created, updatedExisting: existingMappings.length, totalIssuesFetched: newItems.length + existingMappings.length }, '[integrations] syncIssues completed');
         return created;
     }
@@ -389,7 +532,7 @@ export class IntegrationsManager {
 
         const { integration } = mapping;
         $logger.debug({ taskId, complete, provider: integration.provider, isActive: integration.isActive, issueNumber: mapping.issueNumber, issueState: mapping.issueState }, '[integrations] onTaskCompleteChanged');
-        if (!integration.isActive || !integration.accessTokenEncrypted || !integration.repoFullName) return true;
+        if (!integration.isActive || !this.hasCredentials(integration) || !integration.repoFullName) return true;
 
         const targetState = complete ? 'closed' : 'open';
         if (mapping.issueState === targetState) {
@@ -435,6 +578,19 @@ export class IntegrationsManager {
     }
 
     private async getAccessToken(integration: IntegrationsSchemaTypeForSelect): Promise<string | null> {
+        if (integration.authType === 'github_app') {
+            if (!integration.installationId || !integration.repoExternalId) return null;
+            try {
+                return await getGitHubAppInstallationToken({
+                    installationId: integration.installationId,
+                    repositoryId: integration.repoExternalId,
+                });
+            } catch (err: any) {
+                $logger.error({ integrationId: integration.id, status: err?.response?.status, message: err?.message }, '[integrations] GitHub App installation token request failed');
+                return null;
+            }
+        }
+
         if (!integration.accessTokenEncrypted) return null;
 
         const accessToken = decrypt(integration.accessTokenEncrypted);

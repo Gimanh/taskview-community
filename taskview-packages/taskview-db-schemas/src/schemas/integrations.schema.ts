@@ -5,6 +5,8 @@ import { TasksSchema } from "./tasks.schema";
 export const IntegrationsSchema = pgSchema('tasks').table('integrations', {
     id: integer().primaryKey().generatedAlwaysAsIdentity(),
     provider: varchar({ length: 20 }).notNull(),
+    authType: varchar('auth_type', { length: 20 }).$type<'oauth' | 'github_app'>().notNull().default('oauth'),
+    installationId: varchar('installation_id', { length: 255 }),
     accessTokenEncrypted: varchar('access_token_encrypted'),
     refreshTokenEncrypted: varchar('refresh_token_encrypted'),
     repoExternalId: varchar('repo_external_id', { length: 255 }),

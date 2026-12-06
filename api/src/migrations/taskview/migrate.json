@@ -991,5 +991,18 @@
         "description": [
             "New column tasks.goals.deadline: the day a project is due, without time. NULL means the project has no deadline. It is informational and does not restrict task dates."
         ]
+    },
+    "1.80.0": {
+        "version": "1.80.0",
+        "name": "GitHub App integrations",
+        "releaseDate": "20261206",
+        "scripts": [
+            "/1.80.0/0.alter-integrations-auth-type.sql",
+            "/1.80.0/1.alter-integrations-installation-id.sql"
+        ],
+        "description": [
+            "New column tasks.integrations.auth_type: how the integration authenticates to the provider. 'oauth' (default, all existing rows) is the OAuth token of the user who connected it; 'github_app' is a GitHub App installation.",
+            "New column tasks.integrations.installation_id: the GitHub App installation a 'github_app' integration works through. NULL for OAuth integrations and until a repository is selected."
+        ]
     }
 }

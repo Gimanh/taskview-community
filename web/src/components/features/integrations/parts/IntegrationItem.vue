@@ -1,5 +1,8 @@
 <template>
-  <div class="flex items-center justify-between p-4 border border-default rounded-lg">
+  <UCard
+    variant="soft"
+    :ui="{ body: 'w-full flex items-center justify-between p-4 sm:p-4', root: 'rounded-2xl' }"
+  >
     <div class="flex items-center gap-3">
       <UIcon
         :name="providerIcon"
@@ -38,7 +41,7 @@
         @click="$emit('remove', integration.id)"
       />
     </div>
-  </div>
+  </UCard>
 </template>
 
 <script setup lang="ts">
@@ -46,7 +49,7 @@ import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { IntegrationItem } from 'taskview-api'
 import { useIntegrationsStore } from '@/stores/integrations.store'
-import { INTEGRATION_PROVIDERS } from '@/components/features/integrations/integrationProviders'
+import { INTEGRATION_PROVIDERS, integrationLabel } from '@/components/features/integrations/integrationProviders'
 
 const { t } = useI18n()
 const integrationsStore = useIntegrationsStore()
@@ -66,7 +69,7 @@ const syncing = ref(false)
 
 const providerIcon = computed(() => INTEGRATION_PROVIDERS[props.integration.provider].icon)
 
-const providerLabel = computed(() => INTEGRATION_PROVIDERS[props.integration.provider].label)
+const providerLabel = computed(() => integrationLabel(props.integration))
 
 async function handleSync() {
   syncing.value = true
