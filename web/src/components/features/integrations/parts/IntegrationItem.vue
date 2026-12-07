@@ -21,6 +21,18 @@
       v-if="canManage"
       class="flex items-center gap-2"
     >
+      <UTooltip
+        v-if="canSwitchToApp"
+        :text="t('integrations.switchToApp')"
+      >
+        <UButton
+          icon="i-lucide-shield-check"
+          variant="ghost"
+          size="xs"
+          data-testid="integrations-switch-to-app"
+          @click="$emit('switch', integration)"
+        />
+      </UTooltip>
       <UButton
         icon="i-lucide-refresh-cw"
         variant="ghost"
@@ -47,6 +59,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { storeToRefs } from 'pinia'
 import type { IntegrationItem } from 'taskview-api'
 import { useIntegrationsStore } from '@/stores/integrations.store'
 import { INTEGRATION_PROVIDERS, integrationLabel } from '@/components/features/integrations/integrationProviders'
@@ -63,7 +76,14 @@ const props = defineProps<{
 defineEmits<{
   toggle: [item: IntegrationItem]
   remove: [id: number]
+  switch: [item: IntegrationItem]
 }>()
+
+const { githubAppEnabled } = storeToRefs(integrationsStore)
+
+const canSwitchToApp = computed(() =>
+  githubAppEnabled.value && props.integration.provider === 'github' && props.integration.authType === 'oauth',
+)
 
 const syncing = ref(false)
 

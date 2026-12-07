@@ -97,6 +97,7 @@
           :can-manage="canManageIntegrations"
           @toggle="handleToggle"
           @remove="handleRemove"
+          @switch="openSwitch"
         />
       </div>
     </template>
@@ -104,6 +105,11 @@
     <AddIntegrationModal
       v-model:open="isAddModalOpen"
       :project-id="projectId"
+    />
+
+    <IntegrationSwitchToAppModal
+      v-model:open="isSwitchOpen"
+      :integration="switchingIntegration"
     />
 
     <RepoSelectModal
@@ -118,9 +124,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useIntegrationsStore } from '@/stores/integrations.store'
 import { useGoalsStore } from '@/stores/goals.store'
@@ -129,12 +134,12 @@ import { useGoalPermissions } from '@/composables/useGoalPermissions'
 import IntegrationItem from './parts/IntegrationItem.vue'
 import AddIntegrationModal from './parts/AddIntegrationModal.vue'
 import RepoSelectModal from './parts/RepoSelectModal.vue'
+import IntegrationSwitchToAppModal from './parts/IntegrationSwitchToAppModal.vue'
+import { useIntegrationOAuthReturn } from '@/composables/useIntegrationOAuth'
 import { INTEGRATION_PROVIDERS, integrationLabel } from '@/components/features/integrations/integrationProviders'
 import type { IntegrationItem as IntegrationItemType, RepoItem } from 'taskview-api'
 
 const { t } = useI18n()
-const route = useRoute()
-const router = useRouter()
 const { projectId } = useAppRouteInfo()
 const goalsStore = useGoalsStore()
 const integrationsStore = useIntegrationsStore()
@@ -145,6 +150,8 @@ const loading = ref(false)
 const isAddModalOpen = ref(false)
 const isRepoSelectOpen = ref(false)
 const selectedPendingIntegration = ref<IntegrationItemType | null>(null)
+const isSwitchOpen = ref(false)
+const switchingIntegration = ref<IntegrationItemType | null>(null)
 
 const hasGoalSelected = computed(() => projectId.value > 0)
 
@@ -173,18 +180,22 @@ async function fetchData() {
 
 watch(projectId, () => {
   fetchData()
+  integrationsStore.fetchConfig()
 }, { immediate: true })
 
-onMounted(async () => {
-  if (route.query.oauth === 'success') {
-    router.replace({ query: {} })
+useIntegrationOAuthReturn({
+  onConnected: async () => {
     await fetchData()
     const pending = pendingIntegrations.value[0]
-    if (pending) {
-      openRepoSelect(pending)
-    }
-  }
+    if (pending) openRepoSelect(pending)
+  },
+  onSwitched: fetchData,
 })
+
+function openSwitch(item: IntegrationItemType) {
+  switchingIntegration.value = item
+  isSwitchOpen.value = true
+}
 
 const pendingInstallUrl = computed(() =>
   selectedPendingIntegration.value?.authType === 'github_app' ? githubAppInstallUrl.value : null,

@@ -3,6 +3,8 @@ import nock from 'nock'
 import type { IntegrationsSchemaTypeForSelect } from 'taskview-db-schemas'
 
 const repositoryMock = {
+    fetchUnlinkedTasksBySourceUrls: vi.fn(),
+    linkTaskToIssue: vi.fn(),
     fetchById: vi.fn(),
     fetchMappingsByIntegrationId: vi.fn(),
     fetchMappingByIssueNumber: vi.fn(),
@@ -63,6 +65,7 @@ beforeEach(() => {
     synced.length = 0
     for (const fn of Object.values(repositoryMock)) fn.mockResolvedValue(true)
     repositoryMock.fetchMappingsByIntegrationId.mockResolvedValue([])
+    repositoryMock.fetchUnlinkedTasksBySourceUrls.mockResolvedValue([])
     repositoryMock.fetchMappingByIssueNumber.mockResolvedValue(undefined)
 })
 
@@ -98,6 +101,17 @@ describe('issue events', () => {
         await manager.applyIssueEvent({ integrations: [integration()], action: 'opened', sourceUrl: SOURCE_URL, issue })
 
         expect(synced).toEqual([])
+    })
+
+    it('re-links a task left by an earlier integration instead of creating a second one', async () => {
+        repositoryMock.fetchUnlinkedTasksBySourceUrls.mockResolvedValue([{ id: 77, sourceUrl: SOURCE_URL }, { id: 99, sourceUrl: SOURCE_URL }])
+
+        await manager.applyIssueEvent({ integrations: [integration()], action: 'opened', sourceUrl: SOURCE_URL, issue })
+
+        expect(repositoryMock.fetchUnlinkedTasksBySourceUrls).toHaveBeenCalledWith({ goalId: 42, sourceUrls: [SOURCE_URL] })
+        expect(repositoryMock.linkTaskToIssue).toHaveBeenCalledWith({ integrationId: 11, taskId: 77, issueNumber: 7, issueState: 'open' })
+        expect(repositoryMock.createTaskAndMapping).not.toHaveBeenCalled()
+        expect(synced).toEqual([{ goalId: 42, taskIds: [77], kind: 'updated' }])
     })
 
     it.each(['edited', 'closed', 'reopened'] as const)('announces an update when the issue is %s', async (action) => {

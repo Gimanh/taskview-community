@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, isNotNull, isNull, sql } from 'drizzle-orm';
 import { GoalsSchema, IntegrationsSchema, IntegrationTaskMapSchema, OrganizationsSchema, TasksSchema, UsersSchema, type IntegrationsSchemaTypeForSelect, type IntegrationTaskMapSchemaTypeForSelect } from 'taskview-db-schemas';
 import { Database } from '../../modules/db';
 import { callWithCatch } from '../../utils/helpers';
@@ -12,6 +12,10 @@ import type {
     IntegrationsArgToggle,
     IntegrationsConnectGitHubAppRepoArgs,
     IntegrationsCreateWithTokenArgs,
+    IntegrationsLinkTaskArgs,
+    IntegrationsUnlinkedTask,
+    IntegrationsUnlinkedTasksArgs,
+    IntegrationsSwitchToGitHubAppArgs,
 } from './types';
 import { TasksRepository } from '../tasks/TasksRepository';
 
@@ -120,10 +124,16 @@ export class IntegrationsRepository {
                     repoExternalId: data.repoExternalId,
                     updatedAt: new Date(),
                 })
-                .where(eq(IntegrationsSchema.id, data.integrationId))
+                .where(
+                    and(
+                        eq(IntegrationsSchema.id, data.integrationId),
+                        eq(IntegrationsSchema.authType, 'oauth'),
+                        isNull(IntegrationsSchema.repoFullName),
+                    )
+                )
                 .returning(this.publicColumns)
         );
-        if (!result) return false;
+        if (!result || result.length === 0) return false;
         return result[0];
     }
 
@@ -149,6 +159,47 @@ export class IntegrationsRepository {
         );
         if (!result || result.length === 0) return false;
         return result[0];
+    }
+
+    async switchToGitHubApp(args: IntegrationsSwitchToGitHubAppArgs): Promise<boolean> {
+        const result = await callWithCatch(() =>
+            this.db.dbDrizzle.update(IntegrationsSchema)
+                .set({
+                    authType: 'github_app',
+                    installationId: args.installationId,
+                    repoFullName: args.repoFullName,
+                    repoExternalId: args.repoExternalId,
+                    accessTokenEncrypted: null,
+                    refreshTokenEncrypted: null,
+                    webhookId: null,
+                    webhookSecretEncrypted: null,
+                    updatedAt: new Date(),
+                })
+                .where(
+                    and(
+                        eq(IntegrationsSchema.id, args.integrationId),
+                        eq(IntegrationsSchema.provider, 'github'),
+                        eq(IntegrationsSchema.authType, 'oauth'),
+                    )
+                )
+                .returning({ id: IntegrationsSchema.id })
+        );
+        return !!result && result.length > 0;
+    }
+
+    async fetchOtherGitHubOAuthTokens(excludeIntegrationId: number): Promise<string[]> {
+        const result = await callWithCatch(() =>
+            this.db.dbDrizzle.select({ token: IntegrationsSchema.accessTokenEncrypted }).from(IntegrationsSchema)
+                .where(
+                    and(
+                        eq(IntegrationsSchema.provider, 'github'),
+                        eq(IntegrationsSchema.authType, 'oauth'),
+                        ne(IntegrationsSchema.id, excludeIntegrationId),
+                        isNotNull(IntegrationsSchema.accessTokenEncrypted),
+                    )
+                )
+        );
+        return (result ?? []).map((row) => row.token as string);
     }
 
     async fetchActiveGitHubAppByRepo(args: GitHubAppInstallationRepoArgs): Promise<IntegrationsSchemaTypeForSelect[]> {
@@ -228,6 +279,44 @@ export class IntegrationsRepository {
         }));
         if (!result) return false;
         return result;
+    }
+
+    async fetchUnlinkedTasksBySourceUrls(args: IntegrationsUnlinkedTasksArgs): Promise<IntegrationsUnlinkedTask[]> {
+        const found: IntegrationsUnlinkedTask[] = [];
+        const CHUNK_SIZE = 500;
+
+        for (let i = 0; i < args.sourceUrls.length; i += CHUNK_SIZE) {
+            const chunk = args.sourceUrls.slice(i, i + CHUNK_SIZE);
+            const rows = await callWithCatch(() =>
+                this.db.dbDrizzle
+                    .select({ id: TasksSchema.id, sourceUrl: TasksSchema.sourceUrl })
+                    .from(TasksSchema)
+                    .leftJoin(IntegrationTaskMapSchema, eq(IntegrationTaskMapSchema.taskId, TasksSchema.id))
+                    .where(
+                        and(
+                            eq(TasksSchema.goalId, args.goalId),
+                            inArray(TasksSchema.sourceUrl, chunk),
+                            isNull(IntegrationTaskMapSchema.id),
+                        )
+                    )
+                    .orderBy(TasksSchema.id)
+            );
+            if (rows) found.push(...rows);
+        }
+
+        return found;
+    }
+
+    async linkTaskToIssue(args: IntegrationsLinkTaskArgs): Promise<boolean> {
+        const result = await callWithCatch(() =>
+            this.db.dbDrizzle.insert(IntegrationTaskMapSchema).values({
+                integrationId: args.integrationId,
+                taskId: args.taskId,
+                issueNumber: args.issueNumber,
+                issueState: args.issueState,
+            }).onConflictDoNothing().returning({ id: IntegrationTaskMapSchema.id })
+        );
+        return !!result && result.length > 0;
     }
 
     async fetchMappingsByIntegrationId(integrationId: number): Promise<IntegrationTaskMapSchemaTypeForSelect[]> {

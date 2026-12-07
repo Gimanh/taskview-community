@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { createHmac, timingSafeEqual } from 'crypto';
-import type { GiteaCreateWebhookArgs, GiteaFetchIssuesArgs, GiteaUpdateIssueStateArgs, GiteaVerifyWebhookSignatureArgs } from '../types';
+import type { GiteaCreateWebhookArgs, GiteaDeleteWebhookArgs, GiteaFetchIssuesArgs, GiteaUpdateIssueStateArgs, GiteaVerifyWebhookSignatureArgs } from '../types';
+import { repoApiPath } from '../integrations.utils';
 
 export const GITEA_BASE_URL = (process.env.GITEA_BASE_URL || 'https://gitea.com').replace(/\/+$/, '');
 const GITEA_API_URL = process.env.GITEA_API_URL || `${GITEA_BASE_URL}/api/v1`;
@@ -117,7 +118,7 @@ export async function fetchGiteaIssues(args: GiteaFetchIssuesArgs): Promise<Gite
     const perPage = 50;
 
     while (true) {
-        const res = await axios.get<GiteaIssue[]>(`${GITEA_API_URL}/repos/${args.repoFullName}/issues`, {
+        const res = await axios.get<GiteaIssue[]>(`${GITEA_API_URL}/repos/${repoApiPath(args.repoFullName)}/issues`, {
             headers: {
                 Authorization: `Bearer ${args.accessToken}`,
             },
@@ -140,7 +141,7 @@ export async function fetchGiteaIssues(args: GiteaFetchIssuesArgs): Promise<Gite
 
 export async function createGiteaWebhook(args: GiteaCreateWebhookArgs): Promise<{ id: number }> {
     const res = await axios.post<{ id: number }>(
-        `${GITEA_API_URL}/repos/${args.repoFullName}/hooks`,
+        `${GITEA_API_URL}/repos/${repoApiPath(args.repoFullName)}/hooks`,
         {
             type: 'gitea',
             active: true,
@@ -160,6 +161,14 @@ export async function createGiteaWebhook(args: GiteaCreateWebhookArgs): Promise<
     return { id: res.data.id };
 }
 
+export async function deleteGiteaWebhook(args: GiteaDeleteWebhookArgs): Promise<void> {
+    await axios.delete(`${GITEA_API_URL}/repos/${repoApiPath(args.repoFullName)}/hooks/${encodeURIComponent(args.webhookId)}`, {
+        headers: {
+            Authorization: `Bearer ${args.accessToken}`,
+        },
+    });
+}
+
 export function verifyGiteaWebhookSignature(args: GiteaVerifyWebhookSignatureArgs): boolean {
     const expected = createHmac('sha256', args.secret).update(args.rawBody).digest('hex');
     try {
@@ -171,7 +180,7 @@ export function verifyGiteaWebhookSignature(args: GiteaVerifyWebhookSignatureArg
 
 export async function updateGiteaIssueState(args: GiteaUpdateIssueStateArgs): Promise<void> {
     await axios.patch(
-        `${GITEA_API_URL}/repos/${args.repoFullName}/issues/${args.issueNumber}`,
+        `${GITEA_API_URL}/repos/${repoApiPath(args.repoFullName)}/issues/${Number(args.issueNumber)}`,
         { state: args.state },
         {
             headers: {

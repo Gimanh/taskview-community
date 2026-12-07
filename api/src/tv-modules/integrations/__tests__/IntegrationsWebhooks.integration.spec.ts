@@ -2,7 +2,7 @@ import http from 'http';
 import { createHmac } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import App from '../../../App';
-import { cleanupGoal, createApi, insertIntegration, loginAndCreateGoal, mappingsOf, tasksOfGoal } from './support';
+import { cleanupGoal, createApi, insertIntegration, integrationsOfGoal, loginAndCreateGoal, mappingsOf, tasksOfGoal } from './support';
 
 vi.mock('emailjs', () => ({
     SMTPClient: vi.fn().mockImplementation(() => ({ sendAsync: vi.fn().mockResolvedValue(true) })),
@@ -240,6 +240,105 @@ describe('Integrations inbound webhooks', () => {
 
             await post('/module/integrations/webhook/gitlab', event(1, 'reopen'), { 'X-Gitlab-Token': SECRET });
             expect((await mappingsOf(integrationId))[0].issue_state).toBe('open');
+        });
+    });
+    /**
+     * A row can exist for any repository name: creating one needs no proof of
+     * access to the repository. A delivery must therefore reach only the
+     * integrations whose own secret signed it.
+     */
+    describe('deliveries stay inside the integration that owns the secret', () => {
+        const repo = `wh-it/shared-${Date.now()}`;
+        const gitlabProject = String(7_000_000 + (Date.now() % 1_000_000));
+        const OTHER_SECRET = 'another-integration-secret';
+        let otherJwt = '';
+        let otherGoalId = 0;
+        let victimId = 0;
+        let squatterId = 0;
+        let secondOwnerId = 0;
+        let gitlabVictimId = 0;
+        let gitlabSquatterId = 0;
+
+        const issue = (number: number) => ({
+            action: 'opened',
+            repository: { full_name: repo },
+            issue: { number, title: `Private ${number}`, body: 'confidential' },
+        });
+        const gitlabIssue = (iid: number) => ({
+            object_kind: 'issue',
+            project: { id: Number(gitlabProject), path_with_namespace: repo },
+            object_attributes: { iid, title: `Private ${iid}`, description: 'confidential', action: 'open' },
+        });
+
+        beforeAll(async () => {
+            ({ jwt: otherJwt, goalId: otherGoalId } = await loginAndCreateGoal(api, `integrations-webhooks-other-${Date.now()}`));
+            victimId = await insertIntegration({ provider: 'github', projectId: goalId, repoFullName: repo, webhookSecret: SECRET });
+            squatterId = await insertIntegration({ provider: 'github', projectId: otherGoalId, repoFullName: repo });
+            secondOwnerId = await insertIntegration({ provider: 'github', projectId: otherGoalId, repoFullName: repo, webhookSecret: OTHER_SECRET, isActive: true });
+            gitlabVictimId = await insertIntegration({ provider: 'gitlab', projectId: goalId, repoFullName: repo, repoExternalId: gitlabProject, webhookSecret: SECRET });
+            gitlabSquatterId = await insertIntegration({ provider: 'gitlab', projectId: otherGoalId, repoFullName: repo, repoExternalId: gitlabProject });
+        });
+
+        afterAll(async () => {
+            await cleanupGoal(api, otherJwt, otherGoalId);
+        });
+
+        it('does not copy a GitHub issue into a row that merely names the same repository', async () => {
+            const body = issue(1);
+            expect((await post('/module/integrations/webhook/github', body, githubHeaders(body))).status).toBe(200);
+
+            expect((await mappingsOf(victimId)).map((m) => m.issue_number)).toEqual([1]);
+            expect(await mappingsOf(squatterId)).toHaveLength(0);
+            expect(await mappingsOf(secondOwnerId)).toHaveLength(0);
+        });
+
+        it('applies a delivery signed with another integration secret to that integration only', async () => {
+            const body = issue(2);
+            expect((await post('/module/integrations/webhook/github', body, githubHeaders(body, OTHER_SECRET))).status).toBe(200);
+
+            expect((await mappingsOf(secondOwnerId)).map((m) => m.issue_number)).toEqual([2]);
+            expect((await mappingsOf(victimId)).map((m) => m.issue_number)).toEqual([1]);
+            expect(await mappingsOf(squatterId)).toHaveLength(0);
+        });
+
+        it('does not let a GitLab or Gitea row receive a GitHub delivery for the same name', async () => {
+            const body = issue(3);
+            expect((await post('/module/integrations/webhook/github', body, githubHeaders(body))).status).toBe(200);
+            expect(await mappingsOf(gitlabVictimId)).toHaveLength(0);
+        });
+
+        it('does not copy a GitLab issue into a row that merely names the same project id', async () => {
+            const response = await post('/module/integrations/webhook/gitlab', gitlabIssue(1), { 'X-Gitlab-Token': SECRET });
+            expect(response.status).toBe(200);
+
+            expect((await mappingsOf(gitlabVictimId)).map((m) => m.issue_number)).toEqual([1]);
+            expect(await mappingsOf(gitlabSquatterId)).toHaveLength(0);
+        });
+
+        it('refuses a delivery when only rows without a secret name the repository', async () => {
+            const lonely = `wh-it/lonely-${Date.now()}`;
+            const lonelyId = await insertIntegration({ provider: 'github', projectId: otherGoalId, repoFullName: lonely });
+            const body = { ...issue(1), repository: { full_name: lonely } };
+
+            expect((await post('/module/integrations/webhook/github', body, githubHeaders(body))).status).toBe(401);
+            expect(await mappingsOf(lonelyId)).toHaveLength(0);
+        });
+    });
+
+    describe('creating an integration row by name', () => {
+        it.each([
+            'acme/app/git/refs/heads/main',
+            'acme/app?x=1',
+            'acme/..',
+            'no-slash',
+        ])('refuses the repository name %j', async (repoFullName) => {
+            const response = await api.post(
+                '/module/integrations',
+                { provider: 'github', repoFullName, projectId: goalId },
+                { headers: { Authorization: `Bearer ${jwt}` } },
+            );
+            expect(response.status).toBe(400);
+            expect((await integrationsOfGoal(goalId)).some((row) => row.repo_full_name === repoFullName)).toBe(false);
         });
     });
 });

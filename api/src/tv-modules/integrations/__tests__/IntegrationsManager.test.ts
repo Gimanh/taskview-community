@@ -5,6 +5,8 @@ import { createHash } from 'crypto'
 import type { IntegrationsSchemaTypeForSelect } from 'taskview-db-schemas'
 
 const repositoryMock = {
+    fetchUnlinkedTasksBySourceUrls: vi.fn(),
+    linkTaskToIssue: vi.fn(),
     fetchById: vi.fn(),
     fetchMappingsByIntegrationId: vi.fn(),
     fetchMappingByTaskId: vi.fn(),
@@ -83,6 +85,7 @@ beforeEach(() => {
     vi.clearAllMocks()
     for (const fn of Object.values(repositoryMock)) fn.mockResolvedValue(true)
     repositoryMock.fetchMappingsByIntegrationId.mockResolvedValue([])
+    repositoryMock.fetchUnlinkedTasksBySourceUrls.mockResolvedValue([])
     repositoryMock.createTasksAndMappingsBatch.mockImplementation(async (items: unknown[]) => items.length)
 })
 
@@ -359,20 +362,58 @@ describe('onTaskCompleteChanged', () => {
 
 describe('selectRepo and webhook registration', () => {
     const selection = { integrationId: 11, repoFullName: 'o/r', repoExternalId: '77' }
+    const pendingRow = (overrides: Partial<IntegrationsSchemaTypeForSelect> = {}) => integration({ repoFullName: null, ...overrides })
+    const githubRepos = (repos: { id: number; full_name: string }[]) =>
+        nock(GITHUB_API).get('/user/repos').query(true).reply(200, repos.map((repo) => ({
+            ...repo, name: 'r', private: true, description: null, html_url: '',
+        })))
+    const pendingThenConnected = () =>
+        repositoryMock.fetchById.mockResolvedValueOnce(pendingRow()).mockResolvedValueOnce(pendingRow()).mockResolvedValue(integration())
 
     it('refuses to connect a repository twice to the same project', async () => {
-        repositoryMock.fetchById.mockResolvedValue(integration())
+        repositoryMock.fetchById.mockResolvedValue(pendingRow())
         repositoryMock.existsRepoInProject.mockResolvedValue(true)
+        githubRepos([{ id: 77, full_name: 'o/r' }])
 
         expect(await manager.selectRepo(selection)).toBe(false)
         expect(repositoryMock.updateRepo).not.toHaveBeenCalled()
         expect(repositoryMock.existsRepoInProject).toHaveBeenCalledWith(42, 'o/r', 11)
     })
 
-    it('stores the repo, syncs it and registers a webhook whose secret is stored encrypted', async () => {
-        repositoryMock.fetchById.mockResolvedValue(integration())
+    it('refuses a repository the token of the integration can not see', async () => {
+        repositoryMock.fetchById.mockResolvedValue(pendingRow())
+        githubRepos([{ id: 78, full_name: 'o/other' }])
+
+        expect(await manager.selectRepo(selection)).toBe(false)
+        expect(repositoryMock.updateRepo).not.toHaveBeenCalled()
+    })
+
+    it('stores the name the provider reports, never the one the client sent', async () => {
+        pendingThenConnected()
         repositoryMock.existsRepoInProject.mockResolvedValue(false)
         repositoryMock.updateRepo.mockResolvedValue(integration())
+        githubRepos([{ id: 77, full_name: 'o/r' }])
+        nock(GITHUB_API).get('/repos/o/r/issues').query(true).reply(200, [])
+        nock(GITHUB_API).post('/repos/o/r/hooks').reply(201, { id: 55 })
+
+        await manager.selectRepo({ integrationId: 11, repoFullName: 'victim/private/git/refs/heads/main?', repoExternalId: '77' })
+        await vi.waitFor(() => expect(repositoryMock.updateWebhook).toHaveBeenCalled())
+
+        expect(repositoryMock.updateRepo).toHaveBeenCalledWith({ integrationId: 11, repoFullName: 'o/r', repoExternalId: '77' })
+    })
+
+    it('refuses to re-point an integration that already has a repository', async () => {
+        repositoryMock.fetchById.mockResolvedValue(integration())
+
+        expect(await manager.selectRepo({ integrationId: 11, repoFullName: 'o/other', repoExternalId: '78' })).toBe(false)
+        expect(repositoryMock.updateRepo).not.toHaveBeenCalled()
+    })
+
+    it('stores the repo, syncs it and registers a webhook whose secret is stored encrypted', async () => {
+        pendingThenConnected()
+        repositoryMock.existsRepoInProject.mockResolvedValue(false)
+        repositoryMock.updateRepo.mockResolvedValue(integration())
+        githubRepos([{ id: 77, full_name: 'o/r' }])
         nock(GITHUB_API).get('/repos/o/r/issues').query(true).reply(200, [])
         let receivedSecret = ''
         nock(GITHUB_API).post('/repos/o/r/hooks', (body) => {
@@ -395,9 +436,10 @@ describe('selectRepo and webhook registration', () => {
     it('does not register a webhook when the API has no public URL to receive it', async () => {
         const saved = process.env.API_URL
         delete process.env.API_URL
-        repositoryMock.fetchById.mockResolvedValue(integration())
+        pendingThenConnected()
         repositoryMock.existsRepoInProject.mockResolvedValue(false)
         repositoryMock.updateRepo.mockResolvedValue(integration())
+        githubRepos([{ id: 77, full_name: 'o/r' }])
         nock(GITHUB_API).get('/repos/o/r/issues').query(true).reply(200, [])
 
         await manager.selectRepo(selection)
@@ -407,11 +449,16 @@ describe('selectRepo and webhook registration', () => {
     })
 
     it('GitLab needs the numeric project id to register a webhook', async () => {
-        repositoryMock.fetchById.mockResolvedValue(integration({
-            provider: 'gitlab', repoExternalId: null, accessTokenEncrypted: encrypt('gl-a'), refreshTokenEncrypted: null,
-        }))
+        const gitlab = { provider: 'gitlab', accessTokenEncrypted: encrypt('gl-a'), refreshTokenEncrypted: null }
+        repositoryMock.fetchById
+            .mockResolvedValueOnce(pendingRow(gitlab))
+            .mockResolvedValueOnce(pendingRow(gitlab))
+            .mockResolvedValue(integration({ ...gitlab, repoExternalId: null }))
         repositoryMock.existsRepoInProject.mockResolvedValue(false)
         repositoryMock.updateRepo.mockResolvedValue(integration({ provider: 'gitlab' }))
+        nock(GITLAB_API).get('/projects').query(true).reply(200, [
+            { id: 77, path_with_namespace: 'o/r', name: 'r', visibility: 'private', description: null, web_url: '' },
+        ])
 
         await manager.selectRepo(selection)
         await vi.waitFor(() => expect(repositoryMock.updateLastSyncedAt).toHaveBeenCalled())

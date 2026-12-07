@@ -5,6 +5,8 @@ import { generateKeyPairSync } from 'crypto'
 import type { IntegrationsSchemaTypeForSelect } from 'taskview-db-schemas'
 
 const repositoryMock = {
+    fetchUnlinkedTasksBySourceUrls: vi.fn(),
+    linkTaskToIssue: vi.fn(),
     fetchById: vi.fn(),
     fetchMappingsByIntegrationId: vi.fn(),
     fetchMappingByTaskId: vi.fn(),
@@ -23,6 +25,11 @@ const repositoryMock = {
     connectGitHubAppRepo: vi.fn(),
     deactivateByInstallation: vi.fn(),
     deactivateByInstallationRepos: vi.fn(),
+    switchToGitHubApp: vi.fn(),
+    delete: vi.fn(),
+    fetchUserLogin: vi.fn(),
+    fetchProjectOrgSlug: vi.fn(),
+    fetchOtherGitHubOAuthTokens: vi.fn(),
 }
 
 vi.mock('../IntegrationsRepository', () => ({
@@ -107,6 +114,7 @@ beforeAll(() => {
         ENCRYPTION_KEY: 'ab'.repeat(32),
         API_URL: 'https://api.test',
         GITHUB_INTEGRATION_CLIENT_ID: 'gh-oauth-client',
+        GITHUB_INTEGRATION_CLIENT_SECRET: 'gh-oauth-secret',
         GITHUB_INTEGRATION_CALLBACK_URL: 'https://api.test/module/integrations/oauth/github/callback',
         GITHUB_APP_CLIENT_ID: 'Iv23-app-client',
         GITHUB_APP_CLIENT_SECRET: 'app-secret',
@@ -123,13 +131,16 @@ beforeEach(() => {
     forgetGitHubAppInstallationTokens()
     for (const fn of Object.values(repositoryMock)) fn.mockResolvedValue(true)
     repositoryMock.fetchMappingsByIntegrationId.mockResolvedValue([])
+    repositoryMock.fetchUnlinkedTasksBySourceUrls.mockResolvedValue([])
     repositoryMock.existsRepoInProject.mockResolvedValue(false)
+    repositoryMock.fetchOtherGitHubOAuthTokens.mockResolvedValue([])
     repositoryMock.createTasksAndMappingsBatch.mockImplementation(async (items: unknown[]) => items.length)
 })
 
 afterEach(() => {
-    expect(nock.pendingMocks()).toEqual([])
+    const pendingMocks = nock.pendingMocks()
     nock.cleanAll()
+    expect(pendingMocks).toEqual([])
 })
 
 describe('starting the flow', () => {
@@ -262,6 +273,162 @@ describe('working through the installation', () => {
 
         expect(await manager.onTaskCompleteChanged(9, true)).toBe(true)
         expect(repositoryMock.updateMappingState).toHaveBeenCalledWith(5, 'closed')
+    })
+})
+
+describe('switching an OAuth integration to the app', () => {
+    const oauth = (overrides: Partial<IntegrationsSchemaTypeForSelect> = {}) => pending({
+        authType: 'oauth',
+        accessTokenEncrypted: encrypt('gho_old'),
+        repoExternalId: '501',
+        repoFullName: 'o/r501',
+        webhookId: '9001',
+        webhookSecretEncrypted: encrypt('hook-secret'),
+        ...overrides,
+    })
+    const payload = { userId: 7, projectId: 42, provider: 'github' as const, nonceHash: 'x', authType: 'github_app' as const, switchIntegrationId: 21 }
+    const exchange = () => nock(GITHUB).post('/login/oauth/access_token').reply(200, { access_token: 'ghu_user' })
+    const oldHookRemoved = () => nock(GITHUB_API).delete('/repos/o/r501/hooks/9001').matchHeader('authorization', 'Bearer gho_old').reply(204)
+    const oldTokenRevoked = () => nock(GITHUB_API)
+        .delete('/applications/gh-oauth-client/token', { access_token: 'gho_old' })
+        .basicAuth({ user: 'gh-oauth-client', pass: 'gh-oauth-secret' })
+        .reply(204)
+
+    beforeEach(() => {
+        repositoryMock.fetchUserLogin.mockResolvedValue('owner')
+        repositoryMock.fetchProjectOrgSlug.mockResolvedValue('acme')
+    })
+
+    it('keeps the integration, binds it to the installation and removes the old repository webhook', async () => {
+        repositoryMock.fetchById.mockResolvedValueOnce(oauth()).mockResolvedValue(connected())
+        exchange()
+        userReposOf(77, [ghRepo(501)])
+        oldHookRemoved()
+        oldTokenRevoked()
+        installationTokenFor(501)
+        nock(GITHUB_API).get('/repos/o/r501/issues').query(true).reply(200, [])
+
+        const result = await manager.completeSwitchCallback({ code: 'c0de', payload })
+        await settle()
+
+        expect(result).toEqual({ projectId: 42, orgSlug: 'acme', result: 'switched' })
+        expect(repositoryMock.switchToGitHubApp).toHaveBeenCalledWith({
+            integrationId: 21,
+            repoFullName: 'o/r501',
+            repoExternalId: '501',
+            installationId: '77',
+        })
+    })
+
+    it('refuses when the stored repository id belongs to a different repository than the name', async () => {
+        repositoryMock.fetchById.mockResolvedValue(oauth({ repoExternalId: '999' }))
+        exchange()
+        userReposOf(77, [ghRepo(501)])
+
+        expect((await manager.completeSwitchCallback({ code: 'c0de', payload })).result).toBe('not_switchable')
+        expect(repositoryMock.switchToGitHubApp).not.toHaveBeenCalled()
+    })
+
+    it('refuses when the repository is already connected to the project by another integration', async () => {
+        repositoryMock.fetchById.mockResolvedValue(oauth())
+        repositoryMock.existsRepoInProject.mockResolvedValue(true)
+        exchange()
+        userReposOf(77, [ghRepo(501)])
+
+        expect((await manager.completeSwitchCallback({ code: 'c0de', payload })).result).toBe('not_switchable')
+        expect(repositoryMock.switchToGitHubApp).not.toHaveBeenCalled()
+    })
+
+    it('matches by name when the integration never stored the repository id', async () => {
+        repositoryMock.fetchById.mockResolvedValueOnce(oauth({ repoExternalId: null, repoFullName: 'O/R501', webhookId: null })).mockResolvedValue(undefined)
+        exchange()
+        userReposOf(77, [ghRepo(501)])
+        oldTokenRevoked()
+
+        expect((await manager.completeSwitchCallback({ code: 'c0de', payload })).result).toBe('switched')
+        expect(repositoryMock.switchToGitHubApp).toHaveBeenCalledWith(expect.objectContaining({ repoExternalId: '501', installationId: '77' }))
+    })
+
+    it('still switches when the old webhook can not be removed', async () => {
+        repositoryMock.fetchById.mockResolvedValueOnce(oauth()).mockResolvedValue(undefined)
+        exchange()
+        userReposOf(77, [ghRepo(501)])
+        nock(GITHUB_API).delete('/repos/o/r501/hooks/9001').reply(404, { message: 'Not Found' })
+        nock(GITHUB_API).delete('/applications/gh-oauth-client/token').reply(422, { message: 'Validation Failed' })
+
+        expect((await manager.completeSwitchCallback({ code: 'c0de', payload })).result).toBe('switched')
+    })
+
+    it.each([
+        ['the app is not installed on the repository', [ghRepo(999)]],
+        ['the user can only read the repository', [ghRepo(501, { pull: true })]],
+    ])('changes nothing when %s', async (_name, repos) => {
+        repositoryMock.fetchById.mockResolvedValue(oauth())
+        exchange()
+        userReposOf(77, repos)
+
+        expect((await manager.completeSwitchCallback({ code: 'c0de', payload })).result).toBe('app_not_installed')
+        expect(repositoryMock.switchToGitHubApp).not.toHaveBeenCalled()
+    })
+
+    it.each([
+        ['belongs to another project', oauth({ projectId: 43 })],
+        ['already works through the app', connected()],
+        ['is not a GitHub integration', oauth({ provider: 'gitlab' })],
+        ['has no repository yet', oauth({ repoFullName: null })],
+    ])('refuses an integration that %s without talking to GitHub', async (_name, row) => {
+        repositoryMock.fetchById.mockResolvedValue(row)
+
+        expect((await manager.completeSwitchCallback({ code: 'c0de', payload })).result).toBe('not_switchable')
+        expect(await manager.canSwitchToGitHubApp({ integrationId: 21, projectId: 42 })).toBe(false)
+        expect(repositoryMock.switchToGitHubApp).not.toHaveBeenCalled()
+    })
+
+    it('reports failure when the row was switched or removed meanwhile', async () => {
+        repositoryMock.fetchById.mockResolvedValue(oauth())
+        repositoryMock.switchToGitHubApp.mockResolvedValue(false)
+        exchange()
+        userReposOf(77, [ghRepo(501)])
+
+        expect((await manager.completeSwitchCallback({ code: 'c0de', payload })).result).toBe('not_switchable')
+    })
+
+    it('allows the switch for a connected GitHub OAuth integration of the project', async () => {
+        repositoryMock.fetchById.mockResolvedValue(oauth())
+        expect(await manager.canSwitchToGitHubApp({ integrationId: 21, projectId: 42 })).toBe(true)
+    })
+})
+
+describe('removing an integration', () => {
+    it('removes the repository webhook TaskView created and revokes the token', async () => {
+        repositoryMock.fetchById.mockResolvedValue(pending({
+            authType: 'oauth', accessTokenEncrypted: encrypt('gho_old'), repoFullName: 'o/r501', webhookId: '9001',
+        }))
+        nock(GITHUB_API).delete('/repos/o/r501/hooks/9001').matchHeader('authorization', 'Bearer gho_old').reply(204)
+        nock(GITHUB_API).delete('/applications/gh-oauth-client/token', { access_token: 'gho_old' }).reply(204)
+
+        expect(await manager.delete({ id: 21 })).toBe(true)
+        await settle()
+    })
+
+    it('keeps the token alive while another integration still works with it', async () => {
+        repositoryMock.fetchById.mockResolvedValue(pending({
+            authType: 'oauth', accessTokenEncrypted: encrypt('gho_old'), repoFullName: 'o/r501', webhookId: null,
+        }))
+        repositoryMock.fetchOtherGitHubOAuthTokens.mockResolvedValue([encrypt('gho_other'), encrypt('gho_old')])
+
+        expect(await manager.delete({ id: 21 })).toBe(true)
+        await settle()
+    })
+
+    it('leaves GitHub alone for an app integration and when nothing was deleted', async () => {
+        repositoryMock.fetchById.mockResolvedValue(connected())
+        expect(await manager.delete({ id: 21 })).toBe(true)
+
+        repositoryMock.fetchById.mockResolvedValue(pending({ authType: 'oauth', repoFullName: 'o/r501', webhookId: '9001' }))
+        repositoryMock.delete.mockResolvedValue(false)
+        expect(await manager.delete({ id: 21 })).toBe(false)
+        await settle()
     })
 })
 

@@ -14,11 +14,19 @@ import {
     type GetOAuthUrlArgs,
     type GitHubAppInstallationReposArgs,
     type IntegrationIssueEventArgs,
+    type IntegrationNewIssueItem,
+    type IntegrationsAdoptResult,
     type IntegrationTasksSyncedArgs,
     type IntegrationProvider,
     type IntegrationPublic,
     type IntegrationsConfig,
     type IntegrationsSelectGitHubAppRepoArgs,
+    type IntegrationsSwitchCallbackArgs,
+    type IntegrationsSwitchCallbackResult,
+    type IntegrationsSwitchResult,
+    type IntegrationsSwitchTargetArgs,
+    type WebhookIntegrationsArgs,
+    type WebhookVerifyArgs,
     type IntegrationsArgAdd,
     type IntegrationsArgDelete,
     type IntegrationsArgFetch,
@@ -31,7 +39,7 @@ import {
 } from './types';
 import { randomBytes } from 'crypto';
 import { safeCompareHex, sha256Hex } from '../oauth/oauth.utils';
-import { getGitHubOAuthUrl, exchangeGitHubCode, fetchGitHubRepos, fetchGitHubIssues, createGitHubWebhook, updateGitHubIssueState, GITHUB_BASE_URL } from './providers/github.provider';
+import { getGitHubOAuthUrl, exchangeGitHubCode, fetchGitHubRepos, fetchGitHubIssues, createGitHubWebhook, deleteGitHubWebhook, revokeGitHubOAuthToken, updateGitHubIssueState, GITHUB_BASE_URL } from './providers/github.provider';
 import {
     exchangeGitHubAppCode,
     fetchGitHubAppUserRepos,
@@ -41,9 +49,9 @@ import {
     getGitHubAppInstallUrl,
     isGitHubAppConfigured,
 } from './providers/github-app.provider';
-import { getGitLabOAuthUrl, exchangeGitLabCode, fetchGitLabRepos, fetchGitLabIssues, createGitLabWebhook, updateGitLabIssueState, refreshGitLabToken, GITLAB_BASE_URL } from './providers/gitlab.provider';
-import { getGiteaOAuthUrl, exchangeGiteaCode, fetchGiteaRepos, fetchGiteaIssues, createGiteaWebhook, updateGiteaIssueState, refreshGiteaToken, verifyGiteaToken, GITEA_BASE_URL } from './providers/gitea.provider';
-import { integrationsDebugLog } from './debugLog';
+import { getGitLabOAuthUrl, exchangeGitLabCode, fetchGitLabRepos, fetchGitLabIssues, createGitLabWebhook, deleteGitLabWebhook, updateGitLabIssueState, refreshGitLabToken, GITLAB_BASE_URL } from './providers/gitlab.provider';
+import { getGiteaOAuthUrl, exchangeGiteaCode, fetchGiteaRepos, fetchGiteaIssues, createGiteaWebhook, deleteGiteaWebhook, updateGiteaIssueState, refreshGiteaToken, verifyGiteaToken, GITEA_BASE_URL } from './providers/gitea.provider';
+import { isValidRepoFullName } from './integrations.utils';
 
 export class IntegrationsManager {
     public readonly repository: IntegrationsRepository;
@@ -55,11 +63,17 @@ export class IntegrationsManager {
     }
 
     async create(data: IntegrationsArgAdd): Promise<IntegrationPublic | false> {
+        if (!isValidRepoFullName({ provider: data.provider, repoFullName: data.repoFullName })) return false;
         return this.repository.create(data);
     }
 
     async delete(data: IntegrationsArgDelete): Promise<boolean> {
-        return this.repository.delete(data);
+        const integration = await this.repository.fetchById(data.id);
+        const deleted = await this.repository.delete(data);
+        if (deleted && integration) {
+            this.releaseProviderAccess(integration).catch(logError);
+        }
+        return deleted;
     }
 
     async toggle(data: IntegrationsArgToggle): Promise<IntegrationPublic | false> {
@@ -83,6 +97,7 @@ export class IntegrationsManager {
             provider: args.provider,
             nonceHash: sha256Hex(args.nonce),
             authType: args.authType,
+            switchIntegrationId: args.switchIntegrationId,
         };
         const state = jwt.sign(payload, process.env.JWT_SIGN as string, {
             expiresIn: INTEGRATIONS_OAUTH_STATE_TTL_SECONDS,
@@ -98,7 +113,6 @@ export class IntegrationsManager {
 
     verifyOAuthState(args: VerifyOAuthStateArgs): OAuthStatePayload {
         const payload = jwt.verify(args.state, process.env.JWT_SIGN as string) as OAuthStatePayload;
-        integrationsDebugLog({ step: 'callback:state-verified', data: { userId: payload.userId, projectId: payload.projectId, provider: payload.provider } });
 
         if (payload.provider !== args.provider) {
             $logger.error({ provider: args.provider, payloadProvider: payload.provider }, '[integrations] provider mismatch in state');
@@ -117,7 +131,6 @@ export class IntegrationsManager {
         $logger.debug({ provider }, '[integrations] completeOAuthCallback start');
 
         const userLogin = await this.repository.fetchUserLogin(payload.userId);
-        integrationsDebugLog({ step: 'callback:user-fetched', data: { userLogin } });
         if (!userLogin) {
             $logger.error({ userId: payload.userId }, '[integrations] user not found during OAuth callback');
             throw new Error('User not found');
@@ -137,13 +150,11 @@ export class IntegrationsManager {
             refreshTokenEncrypted = encrypt(tokens.refreshToken);
         } else if (provider === 'gitea') {
             const tokens = await exchangeGiteaCode(code);
-            integrationsDebugLog({ step: 'callback:token-exchanged', data: { hasAccessToken: !!tokens.accessToken, hasRefreshToken: !!tokens.refreshToken } });
             accessTokenEncrypted = encrypt(tokens.accessToken);
             refreshTokenEncrypted = tokens.refreshToken ? encrypt(tokens.refreshToken) : null;
         } else {
             throw new Error(`Unknown provider: ${provider}`);
         }
-        integrationsDebugLog({ step: 'callback:tokens-encrypted' });
 
         const created = await this.repository.createWithToken({
             provider: provider as IntegrationProvider,
@@ -153,10 +164,8 @@ export class IntegrationsManager {
             refreshTokenEncrypted,
         });
         if (!created) {
-            integrationsDebugLog({ step: 'callback:db-insert-failed' });
             throw new Error('Failed to store integration record');
         }
-        integrationsDebugLog({ step: 'callback:integration-created', data: { integrationId: created.id } });
 
         // The app routes are /:orgSlug/:projectId/... — redirect must use the slug
         // of the project's organization, falling back to the user login for legacy
@@ -165,6 +174,106 @@ export class IntegrationsManager {
 
         $logger.debug({ provider, projectId: payload.projectId, orgSlug }, '[integrations] OAuth callback completed');
         return { projectId: payload.projectId, orgSlug };
+    }
+
+    async canSwitchToGitHubApp(args: IntegrationsSwitchTargetArgs): Promise<boolean> {
+        const integration = await this.repository.fetchById(args.integrationId);
+        return this.isSwitchableToGitHubApp(integration) && integration?.projectId === args.projectId;
+    }
+
+    async completeSwitchCallback(args: IntegrationsSwitchCallbackArgs): Promise<IntegrationsSwitchCallbackResult> {
+        const { payload } = args;
+        const userLogin = await this.repository.fetchUserLogin(payload.userId);
+        if (!userLogin) {
+            throw new Error('User not found');
+        }
+        const orgSlug = await this.repository.fetchProjectOrgSlug(payload.projectId) ?? userLogin;
+        const result = await this.switchToGitHubApp(args);
+        $logger.debug({ integrationId: payload.switchIntegrationId, result }, '[integrations] switch to GitHub App finished');
+        return { projectId: payload.projectId, orgSlug, result };
+    }
+
+    private async switchToGitHubApp(args: IntegrationsSwitchCallbackArgs): Promise<IntegrationsSwitchResult> {
+        const { payload } = args;
+        const integration = await this.repository.fetchById(payload.switchIntegrationId as number);
+        if (!integration || !this.isSwitchableToGitHubApp(integration) || integration.projectId !== payload.projectId) {
+            return 'not_switchable';
+        }
+
+        const repos = await fetchGitHubAppUserRepos(await exchangeGitHubAppCode(args.code));
+        const repo = repos.find((r) => r.full_name.toLowerCase() === integration.repoFullName?.toLowerCase());
+        if (!repo || !repo.canManageIssues) {
+            return 'app_not_installed';
+        }
+        if (integration.repoExternalId && integration.repoExternalId !== String(repo.id)) {
+            return 'not_switchable';
+        }
+        if (await this.repository.existsRepoInProject(integration.projectId, repo.full_name, integration.id)) {
+            return 'not_switchable';
+        }
+
+        const switched = await this.repository.switchToGitHubApp({
+            integrationId: integration.id,
+            repoFullName: repo.full_name,
+            repoExternalId: String(repo.id),
+            installationId: repo.installationId,
+        });
+        if (!switched) return 'not_switchable';
+
+        await this.releaseProviderAccess(integration);
+        this.syncIssues(integration.id).catch(logError);
+        return 'switched';
+    }
+
+    private isSwitchableToGitHubApp(integration: IntegrationsSchemaTypeForSelect | undefined): boolean {
+        return !!integration
+            && integration.provider === 'github'
+            && integration.authType === 'oauth'
+            && !!integration.repoFullName;
+    }
+
+    private async releaseProviderAccess(integration: IntegrationsSchemaTypeForSelect): Promise<void> {
+        await this.removeProviderWebhook(integration);
+        await this.revokeGitHubOAuthToken(integration);
+    }
+
+    private async revokeGitHubOAuthToken(integration: IntegrationsSchemaTypeForSelect): Promise<void> {
+        if (integration.provider !== 'github' || integration.authType !== 'oauth' || !integration.accessTokenEncrypted) return;
+
+        try {
+            const accessToken = decrypt(integration.accessTokenEncrypted);
+            const others = await this.repository.fetchOtherGitHubOAuthTokens(integration.id);
+            if (others.some((encrypted) => decrypt(encrypted) === accessToken)) return;
+
+            await revokeGitHubOAuthToken(accessToken);
+        } catch (err: any) {
+            $logger.error(
+                { integrationId: integration.id, status: err?.response?.status, message: err?.message },
+                '[integrations] could not revoke the GitHub OAuth token',
+            );
+        }
+    }
+
+    private async removeProviderWebhook(integration: IntegrationsSchemaTypeForSelect): Promise<void> {
+        if (integration.authType === 'github_app' || !integration.webhookId || !integration.repoFullName) return;
+
+        try {
+            const accessToken = await this.getAccessToken(integration);
+            if (!accessToken) return;
+
+            if (integration.provider === 'github') {
+                await deleteGitHubWebhook({ accessToken, repoFullName: integration.repoFullName, webhookId: integration.webhookId });
+            } else if (integration.provider === 'gitlab' && integration.repoExternalId) {
+                await deleteGitLabWebhook({ accessToken, projectId: Number(integration.repoExternalId), webhookId: integration.webhookId });
+            } else if (integration.provider === 'gitea') {
+                await deleteGiteaWebhook({ accessToken, repoFullName: integration.repoFullName, webhookId: integration.webhookId });
+            }
+        } catch (err: any) {
+            $logger.error(
+                { integrationId: integration.id, provider: integration.provider, status: err?.response?.status, message: err?.message },
+                '[integrations] could not remove the repository webhook at the provider',
+            );
+        }
     }
 
     async fetchRepos(integrationId: number): Promise<RepoItemForClient[]> {
@@ -229,15 +338,27 @@ export class IntegrationsManager {
             return this.selectGitHubAppRepo({ integration, repoExternalId: data.repoExternalId });
         }
 
-        const exists = await this.repository.existsRepoInProject(integration.projectId, data.repoFullName, data.integrationId);
-        if (exists) {
-            $logger.debug({ integrationId: data.integrationId, repoFullName: data.repoFullName, projectId: integration.projectId }, '[integrations] repo already connected to project, skipping');
+        if (integration.repoFullName) return false;
+
+        const repo = (await this.fetchRepos(integration.id)).find((r) => String(r.id) === data.repoExternalId);
+        if (!repo) {
+            $logger.error({ integrationId: integration.id }, '[integrations] selected repository is not in the list the provider returned');
             return false;
         }
 
-        const result = await this.repository.updateRepo(data);
+        const exists = await this.repository.existsRepoInProject(integration.projectId, repo.fullName, data.integrationId);
+        if (exists) {
+            $logger.debug({ integrationId: data.integrationId, repoFullName: repo.fullName, projectId: integration.projectId }, '[integrations] repo already connected to project, skipping');
+            return false;
+        }
+
+        const result = await this.repository.updateRepo({
+            integrationId: integration.id,
+            repoFullName: repo.fullName,
+            repoExternalId: String(repo.id),
+        });
         if (result) {
-            $logger.debug({ integrationId: data.integrationId, repoFullName: data.repoFullName }, '[integrations] repo selected, starting sync and webhook registration');
+            $logger.debug({ integrationId: data.integrationId, repoFullName: repo.fullName }, '[integrations] repo selected, starting sync and webhook registration');
             this.syncIssues(data.integrationId).catch(logError);
             this.registerWebhook(data.integrationId).catch(logError);
         }
@@ -279,6 +400,21 @@ export class IntegrationsManager {
         };
     }
 
+    webhookCandidates(args: WebhookIntegrationsArgs): IntegrationsSchemaTypeForSelect[] {
+        return args.candidates.filter((i) => i.provider === args.provider && i.authType === 'oauth');
+    }
+
+    verifiedWebhookIntegrations(args: WebhookVerifyArgs): IntegrationsSchemaTypeForSelect[] {
+        return args.integrations.filter((integration) => {
+            if (!integration.webhookSecretEncrypted) return false;
+            try {
+                return args.verify(decrypt(integration.webhookSecretEncrypted));
+            } catch {
+                return false;
+            }
+        });
+    }
+
     async applyIssueEvent(args: IntegrationIssueEventArgs): Promise<void> {
         const { action, issue } = args;
         if (!action) return;
@@ -288,6 +424,20 @@ export class IntegrationsManager {
 
             if (action === 'opened') {
                 if (mapping) continue;
+                const { adoptedTaskIds } = await this.adoptExistingTasks([{
+                    goalId: integration.projectId,
+                    description: issue.title,
+                    integrationId: integration.id,
+                    issueNumber: issue.number,
+                    issueState: 'open',
+                    note: issue.body,
+                    complete: false,
+                    sourceUrl: args.sourceUrl,
+                }]);
+                if (adoptedTaskIds.length > 0) {
+                    this.emitTasksSynced({ goalId: integration.projectId, taskIds: adoptedTaskIds, kind: 'updated' });
+                    continue;
+                }
                 const created = await this.repository.createTaskAndMapping(
                     integration.projectId,
                     issue.title,
@@ -317,6 +467,39 @@ export class IntegrationsManager {
             }
             this.emitTasksSynced({ goalId: integration.projectId, taskIds: [mapping.taskId], kind: 'updated' });
         }
+    }
+
+    private async adoptExistingTasks(items: IntegrationNewIssueItem[]): Promise<IntegrationsAdoptResult> {
+        const sourceUrls = items.map((item) => item.sourceUrl).filter((url): url is string => !!url);
+        if (sourceUrls.length === 0) return { adoptedTaskIds: [], remaining: items };
+
+        const unlinked = await this.repository.fetchUnlinkedTasksBySourceUrls({ goalId: items[0].goalId, sourceUrls });
+        const taskIdBySourceUrl = new Map<string, number>();
+        for (const task of unlinked) {
+            if (task.sourceUrl && !taskIdBySourceUrl.has(task.sourceUrl)) taskIdBySourceUrl.set(task.sourceUrl, task.id);
+        }
+
+        const adoptedTaskIds: number[] = [];
+        const remaining: IntegrationNewIssueItem[] = [];
+        for (const item of items) {
+            const taskId = item.sourceUrl ? taskIdBySourceUrl.get(item.sourceUrl) : undefined;
+            if (!taskId) {
+                remaining.push(item);
+                continue;
+            }
+            const linked = await this.repository.linkTaskToIssue({
+                integrationId: item.integrationId,
+                taskId,
+                issueNumber: item.issueNumber,
+                issueState: item.issueState,
+            });
+            if (!linked) continue;
+            await this.repository.updateTaskComplete(taskId, item.complete).catch(logError);
+            await this.repository.updateTaskTitleAndNote(taskId, item.description, item.note).catch(logError);
+            adoptedTaskIds.push(taskId);
+        }
+
+        return { adoptedTaskIds, remaining };
     }
 
     private emitTasksSynced(args: IntegrationTasksSyncedArgs): void {
@@ -400,8 +583,7 @@ export class IntegrationsManager {
             await this.repository.backfillSourceUrls(integrationId, issueUrlPrefix).catch(logError);
         }
 
-        type NewIssueItem = { goalId: number; description: string; integrationId: number; issueNumber: number; issueState: string; note: string | null; complete: boolean; sourceUrl: string | null };
-        const newItems: NewIssueItem[] = [];
+        const newItems: IntegrationNewIssueItem[] = [];
         const updatedTaskIds: number[] = [];
 
         if (integration.provider === 'github') {
@@ -492,14 +674,16 @@ export class IntegrationsManager {
         // Issues come newest-first from the API. Reversed, the oldest is inserted first (lower id) and the newest last,
         // so the list (ORDER BY id DESC) shows the newest first. The repository puts each next one higher on the
         // board, so the newest is on top there too.
-        newItems.reverse();
+        const { adoptedTaskIds, remaining } = await this.adoptExistingTasks(newItems);
+        updatedTaskIds.push(...adoptedTaskIds);
+        remaining.reverse();
 
-        const created = await this.repository.createTasksAndMappingsBatch(newItems);
+        const created = await this.repository.createTasksAndMappingsBatch(remaining);
         await this.repository.updateLastSyncedAt(integrationId);
 
         this.emitTasksSynced({ goalId: integration.projectId, taskIds: updatedTaskIds, kind: 'updated' });
         if (created > 0) {
-            const knownTaskIds = new Set(existingMappings.map((m) => m.taskId));
+            const knownTaskIds = new Set([...existingMappings.map((m) => m.taskId), ...adoptedTaskIds]);
             const createdTaskIds = (await this.repository.fetchMappingsByIntegrationId(integrationId))
                 .map((m) => m.taskId)
                 .filter((taskId) => !knownTaskIds.has(taskId));

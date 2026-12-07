@@ -2,13 +2,11 @@ import { type } from 'arktype';
 import type { Request, Response } from 'express';
 import { logError } from '../../utils/api';
 import { $logger } from '../../modules/logget';
-import { integrationsDebugLog } from './debugLog';
-import { decrypt } from '../../utils/crypto';
+import { isValidRepoFullName } from './integrations.utils';
 import AuthController from '../auth/AuthController';
 import { AppUser } from '../../core/AppUser';
 import { GoalPermissions } from '../../types/auth.types';
 import { randomToken } from '../oauth/oauth.utils';
-import { IntegrationsRepository } from './IntegrationsRepository';
 import { verifyGitHubWebhookSignature, GITHUB_BASE_URL } from './providers/github.provider';
 import { getGitHubAppWebhookSecret, isGitHubAppConfigured } from './providers/github-app.provider';
 import { verifyGitLabWebhookToken, GITLAB_BASE_URL } from './providers/gitlab.provider';
@@ -21,6 +19,7 @@ import {
     IntegrationProviderArkType,
     type AppUserFromIdArgs,
     type IntegrationIssueAction,
+    type IntegrationsSwitchResult,
     type CanManageIntegrationsArgs,
     IntegrationsArkTypeAdd,
     IntegrationsArkTypeDelete,
@@ -47,11 +46,20 @@ const GITLAB_ISSUE_ACTIONS: Record<string, IntegrationIssueAction> = {
     reopen: 'reopened',
 };
 
+const SWITCH_RESULT_QUERY: Record<IntegrationsSwitchResult, string> = {
+    switched: 'switched',
+    app_not_installed: 'switch-not-installed',
+    not_switchable: 'switch-failed',
+};
+
 export default class IntegrationsController {
     createIntegration = async (req: Request, res: Response) => {
         const out = IntegrationsArkTypeAdd(req.body);
         if (out instanceof type.errors) {
             return res.status(400).send(out.summary);
+        }
+        if (!isValidRepoFullName({ provider: out.provider, repoFullName: out.repoFullName })) {
+            return res.status(400).send('repoFullName must be in the owner/repository form');
         }
         const result = await req.appUser.integrationsManager.create(out).catch(logError);
         return res.tvJson(result ?? null);
@@ -86,15 +94,12 @@ export default class IntegrationsController {
 
     initiateOAuth = async (req: Request, res: Response) => {
         try {
-            integrationsDebugLog({ step: 'initiate:start', data: { provider: req.params.provider, projectId: req.query.projectId, hasToken: !!req.query.token } });
             const token = req.query.token as string;
             if (!token) {
-                integrationsDebugLog({ step: 'initiate:reject', data: 'token is required' });
                 return res.status(401).send('token is required');
             }
             const userPayload = await AuthController.validateTokens({ token, type: 'access' });
             if (!userPayload?.userData?.id) {
-                integrationsDebugLog({ step: 'initiate:reject', data: 'invalid token' });
                 return res.status(401).send('Invalid token');
             }
 
@@ -107,19 +112,27 @@ export default class IntegrationsController {
                 return res.status(400).send(authType.summary);
             }
             if (authType === 'github_app' && (provider !== 'github' || !isGitHubAppConfigured())) {
-                integrationsDebugLog({ step: 'initiate:reject', data: 'GitHub App is not available' });
                 return res.status(400).send('GitHub App integration is not configured');
             }
             const projectId = Number(req.query.projectId);
             if (!projectId || isNaN(projectId)) {
-                integrationsDebugLog({ step: 'initiate:reject', data: 'projectId is required' });
                 return res.status(400).send('projectId is required');
             }
 
             const initiator = new AppUser(userPayload);
             if (!(await this.canManageIntegrations({ user: initiator, projectId }))) {
-                integrationsDebugLog({ step: 'initiate:reject', data: 'no permission for project' });
                 return res.status(403).end();
+            }
+
+            let switchIntegrationId: number | undefined;
+            if (req.query.integrationId !== undefined) {
+                switchIntegrationId = Number(req.query.integrationId);
+                const switchable = authType === 'github_app'
+                    && Number.isInteger(switchIntegrationId)
+                    && await req.appUser.integrationsManager.canSwitchToGitHubApp({ integrationId: switchIntegrationId, projectId });
+                if (!switchable) {
+                    return res.status(400).send('This integration can not be switched to the GitHub App');
+                }
             }
 
             const nonce = randomToken();
@@ -133,11 +146,10 @@ export default class IntegrationsController {
                 userId: userPayload.userData.id,
                 nonce,
                 authType,
+                switchIntegrationId,
             });
-            integrationsDebugLog({ step: 'initiate:redirect', data: { userId: userPayload.userData.id, url } });
             return res.redirect(url);
         } catch (err: any) {
-            integrationsDebugLog({ step: 'initiate:error', data: { message: err?.message, stack: err?.stack } });
             logError(err);
             return res.status(500).send('Failed to initiate OAuth');
         }
@@ -151,13 +163,11 @@ export default class IntegrationsController {
             }
             const code = req.query.code as string;
             const state = req.query.state as string;
-            integrationsDebugLog({ step: 'callback:start', data: { provider, hasCode: !!code, hasState: !!state, queryKeys: Object.keys(req.query) } });
 
             const nonce = req.cookies?.[INTEGRATIONS_OAUTH_NONCE_COOKIE] as string | undefined;
             res.clearCookie(INTEGRATIONS_OAUTH_NONCE_COOKIE, NONCE_COOKIE_OPTIONS);
 
             if (!code || !state) {
-                integrationsDebugLog({ step: 'callback:reject', data: 'missing code or state' });
                 return res.redirect(`${process.env.APP_URL}?oauth=error`);
             }
 
@@ -165,23 +175,19 @@ export default class IntegrationsController {
 
             const initiator = await this.appUserFromId({ req, userId: payload.userId });
             if (!initiator || !(await this.canManageIntegrations({ user: initiator, projectId: payload.projectId }))) {
-                integrationsDebugLog({ step: 'callback:reject', data: 'initiator may not manage the project' });
                 return res.redirect(`${process.env.APP_URL}?oauth=error`);
             }
 
+            if (payload.switchIntegrationId !== undefined) {
+                const switched = await req.appUser.integrationsManager.completeSwitchCallback({ code, payload });
+                return res.redirect(
+                    `${process.env.APP_URL}/${switched.orgSlug}/${switched.projectId}/integrations?oauth=${SWITCH_RESULT_QUERY[switched.result]}`,
+                );
+            }
+
             const { projectId, orgSlug } = await req.appUser.integrationsManager.completeOAuthCallback({ provider, code, payload });
-            integrationsDebugLog({ step: 'callback:success', data: { projectId, orgSlug } });
             return res.redirect(`${process.env.APP_URL}/${orgSlug}/${projectId}/integrations?oauth=success`);
         } catch (err: any) {
-            integrationsDebugLog({
-                step: 'callback:error',
-                data: {
-                    message: err?.message,
-                    responseStatus: err?.response?.status,
-                    responseData: err?.response?.data,
-                    stack: err?.stack,
-                },
-            });
             $logger.error(
                 {
                     provider: req.params.provider,
@@ -268,21 +274,23 @@ export default class IntegrationsController {
                 return res.status(400).send('Missing repository');
             }
 
-            const repo = new IntegrationsRepository();
-            const integrations = (await repo.fetchAllActiveByRepoFullName(repoFullName))
-                .filter((i) => i.authType !== 'github_app');
-            if (integrations.length === 0) {
+            const manager = req.appUser.integrationsManager;
+            const candidates = manager.webhookCandidates({
+                candidates: await manager.repository.fetchAllActiveByRepoFullName(repoFullName),
+                provider: 'github',
+            });
+            if (candidates.length === 0) {
                 return res.status(404).send('Integration not found');
             }
 
-            // Verify signature with the first integration that has a webhook secret
-            const withSecret = integrations.find((i) => i.webhookSecretEncrypted);
-            if (!withSecret) {
-                return res.status(401).send('No webhook secret');
-            }
-            const secret = decrypt(withSecret.webhookSecretEncrypted!);
             const rawBody = (req as any).rawBody as Buffer;
-            if (!rawBody || !verifyGitHubWebhookSignature(rawBody, signature, secret)) {
+            const integrations = rawBody
+                ? manager.verifiedWebhookIntegrations({
+                    integrations: candidates,
+                    verify: (secret) => verifyGitHubWebhookSignature(rawBody, signature, secret),
+                })
+                : [];
+            if (integrations.length === 0) {
                 return res.status(401).send('Invalid signature');
             }
 
@@ -401,24 +409,26 @@ export default class IntegrationsController {
                 return res.status(400).send('Missing repository');
             }
 
-            const repo = new IntegrationsRepository();
-            const integrations = await repo.fetchAllActiveByRepoFullName(repoFullName);
-            if (integrations.length === 0) {
+            const manager = req.appUser.integrationsManager;
+            const candidates = manager.webhookCandidates({
+                candidates: await manager.repository.fetchAllActiveByRepoFullName(repoFullName),
+                provider: 'gitea',
+            });
+            if (candidates.length === 0) {
                 return res.status(404).send('Integration not found');
             }
 
-            // Verify signature with the first integration that has a webhook secret
-            const withSecret = integrations.find((i) => i.webhookSecretEncrypted);
-            if (!withSecret) {
-                return res.status(401).send('No webhook secret');
-            }
-            const secret = decrypt(withSecret.webhookSecretEncrypted!);
             const rawBody = (req as any).rawBody as Buffer;
-            if (!rawBody || !verifyGiteaWebhookSignature({ rawBody, signature, secret })) {
+            const integrations = rawBody
+                ? manager.verifiedWebhookIntegrations({
+                    integrations: candidates,
+                    verify: (secret) => verifyGiteaWebhookSignature({ rawBody, signature, secret }),
+                })
+                : [];
+            if (integrations.length === 0) {
                 return res.status(401).send('Invalid signature');
             }
 
-            const action = req.body.action as string;
             const issue = req.body.issue;
             if (!issue) {
                 return res.status(200).send('OK');
@@ -459,19 +469,20 @@ export default class IntegrationsController {
                 return res.status(400).send('Missing project');
             }
 
-            const repo = new IntegrationsRepository();
-            const integrations = await repo.fetchAllActiveByRepoExternalId(projectId);
-            if (integrations.length === 0) {
+            const manager = req.appUser.integrationsManager;
+            const candidates = manager.webhookCandidates({
+                candidates: await manager.repository.fetchAllActiveByRepoExternalId(projectId),
+                provider: 'gitlab',
+            });
+            if (candidates.length === 0) {
                 return res.status(404).send('Integration not found');
             }
 
-            // Verify token with the first integration that has a webhook secret
-            const withSecret = integrations.find((i) => i.webhookSecretEncrypted);
-            if (!withSecret) {
-                return res.status(401).send('No webhook secret');
-            }
-            const secret = decrypt(withSecret.webhookSecretEncrypted!);
-            if (!verifyGitLabWebhookToken(token, secret)) {
+            const integrations = manager.verifiedWebhookIntegrations({
+                integrations: candidates,
+                verify: (secret) => verifyGitLabWebhookToken(token, secret),
+            });
+            if (integrations.length === 0) {
                 return res.status(401).send('Invalid token');
             }
 

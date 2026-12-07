@@ -1,6 +1,7 @@
 import http from 'http';
 import { createHmac } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import nock from 'nock';
 import App from '../../../App';
 import { decrypt } from '../../../utils/crypto';
 import { cleanupGoal, createApi, insertIntegration, integrationsOfGoal, loginAndCreateGoal, mappingsOf, tasksOfGoal } from './support';
@@ -38,6 +39,16 @@ let jwt = '';
 let goalId = 0;
 
 const auth = () => ({ headers: { Authorization: `Bearer ${jwt}` } });
+
+const initiateSwitch = (integrationId: number | string, authType = 'github_app') =>
+    api.get(`/module/integrations/oauth/github?projectId=${goalId}&token=${encodeURIComponent(jwt)}&authType=${authType}&integrationId=${integrationId}`);
+
+const finishSwitch = async (started: { headers: Record<string, unknown> }) => {
+    const state = new URL(started.headers.location as string).searchParams.get('state') as string;
+    return api.get(`/module/integrations/oauth/github/callback?code=whatever&state=${encodeURIComponent(state)}`, {
+        headers: { Cookie: `${NONCE_COOKIE}=${nonceFrom(started)}` },
+    });
+};
 
 const initiate = (authType?: string, provider = 'github') =>
     api.get(`/module/integrations/oauth/${provider}?projectId=${goalId}&token=${encodeURIComponent(jwt)}${authType ? `&authType=${authType}` : ''}`);
@@ -270,6 +281,111 @@ describe('GitHub App integration', () => {
         it('stops creating tasks once the integration is switched off', async () => {
             expect((await appWebhook(issueEvent(5))).status).toBe(200);
             expect((await mappingsOf(appIntegrationId)).map((m) => m.issue_number)).toEqual([1]);
+        });
+    });
+    describe('switching an OAuth integration to the app', () => {
+        const SWITCH_INSTALLATION = `9${stamp}`;
+        const repoId = `4${stamp}`;
+        const repoName = `app-it/switch-${stamp}`;
+        const oauthHookSecret = 'switch-oauth-hook-secret';
+        let oauthId = 0;
+        let uninstalledId = 0;
+        let taskId = 0;
+
+        const userCanReach = (repos: { id: number; full_name: string }[]) => {
+            nock('https://api.github.com').get('/user/installations').query(true)
+                .matchHeader('authorization', 'Bearer ghu-user-token')
+                .reply(200, { installations: [{ id: Number(SWITCH_INSTALLATION) }] });
+            nock('https://api.github.com').get(`/user/installations/${SWITCH_INSTALLATION}/repositories`).query(true)
+                .reply(200, {
+                    repositories: repos.map((repo) => ({
+                        ...repo, name: 'r', private: true, description: null, html_url: '', permissions: { push: true, pull: true },
+                    })),
+                });
+        };
+
+        beforeAll(async () => {
+            nock.disableNetConnect();
+            nock.enableNetConnect(/localhost|127\.0\.0\.1/);
+
+            oauthId = await insertIntegration({
+                provider: 'github', projectId: goalId, repoFullName: repoName, repoExternalId: repoId,
+                accessToken: 'gho-old-token', webhookSecret: oauthHookSecret,
+            });
+            uninstalledId = await insertIntegration({
+                provider: 'github', projectId: goalId, repoFullName: `app-it/not-installed-${stamp}`, repoExternalId: `3${stamp}`,
+                accessToken: 'gho-old-token',
+            });
+
+            const body = { action: 'opened', repository: { full_name: repoName }, issue: { number: 1, title: 'Before the switch', body: null } };
+            const response = await post('/module/integrations/webhook/github', body, signed(body, 'issues', oauthHookSecret));
+            expect(response.status).toBe(200);
+            taskId = (await mappingsOf(oauthId))[0].task_id;
+        });
+
+        afterAll(() => {
+            nock.cleanAll();
+            nock.enableNetConnect();
+        });
+
+        it('refuses to start for an integration that does not exist or is not in the project', async () => {
+            expect((await initiateSwitch(999_999_999)).status).toBe(400);
+            expect((await initiateSwitch('abc')).status).toBe(400);
+        });
+
+        it('refuses to start without the app auth type', async () => {
+            expect((await initiateSwitch(oauthId, 'oauth')).status).toBe(400);
+        });
+
+        it('changes nothing when the app is not installed on the repository', async () => {
+            const started = await initiateSwitch(uninstalledId);
+            expect(started.status).toBe(302);
+            userCanReach([{ id: Number(repoId), full_name: repoName }]);
+
+            const response = await finishSwitch(started);
+
+            expect(response.headers.location).toContain(`/${goalId}/integrations?oauth=switch-not-installed`);
+            const row = await rowOf(uninstalledId);
+            expect(row?.auth_type).toBe('oauth');
+            expect(decrypt(row?.access_token_encrypted as string)).toBe('gho-old-token');
+        });
+
+        it('switches in place: same integration, same task, no stored token', async () => {
+            const started = await initiateSwitch(oauthId);
+            expect(started.status).toBe(302);
+            expect(new URL(started.headers.location as string).searchParams.get('client_id')).toBe('Iv23-app-client');
+            userCanReach([{ id: Number(repoId), full_name: repoName }]);
+
+            const response = await finishSwitch(started);
+
+            expect(response.headers.location).toContain(`/${goalId}/integrations?oauth=switched`);
+            const row = await rowOf(oauthId);
+            expect(row).toMatchObject({ auth_type: 'github_app', installation_id: SWITCH_INSTALLATION, access_token_encrypted: null, is_active: true });
+            expect((await mappingsOf(oauthId)).map((m) => [m.issue_number, m.task_id])).toEqual([[1, taskId]]);
+        });
+
+        it('keeps syncing the same task through the app webhook', async () => {
+            const body = {
+                action: 'closed',
+                installation: { id: Number(SWITCH_INSTALLATION) },
+                repository: { id: Number(repoId), full_name: repoName },
+                issue: { number: 1, title: 'Before the switch', body: null },
+            };
+            expect((await appWebhook(body)).status).toBe(200);
+
+            expect((await mappingsOf(oauthId))[0]).toMatchObject({ task_id: taskId, issue_state: 'closed' });
+            expect((await tasksOfGoal(goalId)).find((t) => t.id === taskId)?.complete).toBe(true);
+        });
+
+        it('no longer accepts the old per-repository webhook', async () => {
+            const body = { action: 'reopened', repository: { full_name: repoName }, issue: { number: 1, title: 'Before the switch', body: null } };
+            const response = await post('/module/integrations/webhook/github', body, signed(body, 'issues', oauthHookSecret));
+            expect(response.status).toBe(404);
+            expect((await mappingsOf(oauthId))[0].issue_state).toBe('closed');
+        });
+
+        it('refuses to switch an integration twice', async () => {
+            expect((await initiateSwitch(oauthId)).status).toBe(400);
         });
     });
 });

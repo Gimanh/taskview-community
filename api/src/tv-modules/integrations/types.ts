@@ -49,6 +49,7 @@ export type OAuthStatePayload = {
     provider: IntegrationProvider;
     nonceHash: string;
     authType?: IntegrationAuthType;
+    switchIntegrationId?: number;
 };
 
 export type GetOAuthUrlArgs = {
@@ -57,6 +58,7 @@ export type GetOAuthUrlArgs = {
     userId: number;
     nonce: string;
     authType: IntegrationAuthType;
+    switchIntegrationId?: number;
 };
 
 export type VerifyOAuthStateArgs = {
@@ -95,11 +97,6 @@ export type GiteaUpdateIssueStateArgs = {
     repoFullName: string;
     issueNumber: number;
     state: 'open' | 'closed';
-};
-
-export type IntegrationsDebugLogEntry = {
-    step: string;
-    data?: unknown;
 };
 
 export type RepoItemForClient = {
@@ -245,4 +242,95 @@ export type IntegrationTasksSyncedArgs = {
     goalId: number;
     taskIds: number[];
     kind: 'created' | 'updated';
+};
+
+export type IntegrationsSwitchResult = 'switched' | 'app_not_installed' | 'not_switchable';
+
+export type IntegrationsSwitchTargetArgs = {
+    integrationId: number;
+    projectId: number;
+};
+
+export type IntegrationsSwitchCallbackArgs = {
+    code: string;
+    payload: OAuthStatePayload;
+};
+
+export type IntegrationsSwitchCallbackResult = {
+    projectId: number;
+    orgSlug: string;
+    result: IntegrationsSwitchResult;
+};
+
+export type IntegrationsSwitchToGitHubAppArgs = {
+    integrationId: number;
+    repoFullName: string;
+    repoExternalId: string;
+    installationId: string;
+};
+
+export type GitHubDeleteWebhookArgs = {
+    accessToken: string;
+    repoFullName: string;
+    webhookId: string;
+};
+
+export type GitLabDeleteWebhookArgs = {
+    accessToken: string;
+    projectId: number;
+    webhookId: string;
+};
+
+export type GiteaDeleteWebhookArgs = {
+    accessToken: string;
+    repoFullName: string;
+    webhookId: string;
+};
+
+export type RepoFullNameCheckArgs = {
+    provider: IntegrationProvider;
+    repoFullName: string;
+};
+
+export type WebhookIntegrationsArgs = {
+    candidates: IntegrationsSchemaTypeForSelect[];
+    provider: IntegrationProvider;
+};
+
+export type WebhookVerifyArgs = {
+    integrations: IntegrationsSchemaTypeForSelect[];
+    verify: (secret: string) => boolean;
+};
+
+export type IntegrationNewIssueItem = {
+    goalId: number;
+    description: string;
+    integrationId: number;
+    issueNumber: number;
+    issueState: string;
+    note: string | null;
+    complete: boolean;
+    sourceUrl: string | null;
+};
+
+export type IntegrationsUnlinkedTasksArgs = {
+    goalId: number;
+    sourceUrls: string[];
+};
+
+export type IntegrationsUnlinkedTask = {
+    id: number;
+    sourceUrl: string | null;
+};
+
+export type IntegrationsLinkTaskArgs = {
+    integrationId: number;
+    taskId: number;
+    issueNumber: number;
+    issueState: string;
+};
+
+export type IntegrationsAdoptResult = {
+    adoptedTaskIds: number[];
+    remaining: IntegrationNewIssueItem[];
 };

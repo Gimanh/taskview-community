@@ -50,10 +50,9 @@ import { watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { storeToRefs } from 'pinia'
 import { useIntegrationsStore } from '@/stores/integrations.store'
-import { useTaskViewMainUrl } from '@/composables/useTaskViewMainUrl'
-import $api from '@/helpers/axios'
+import { startIntegrationOAuth } from '@/composables/useIntegrationOAuth'
+import type { IntegrationOAuthStartArgs } from '@/composables/useIntegrationOAuth.types'
 import { GITHUB_APP_LABEL, INTEGRATION_PROVIDERS } from '@/components/features/integrations/integrationProviders'
-import type { IntegrationOAuthStartArgs } from '@/components/features/integrations/integrationProviders.types'
 
 const props = defineProps<{
   projectId: number
@@ -68,11 +67,7 @@ watch(isOpen, (open) => {
   if (open) integrationsStore.fetchConfig()
 }, { immediate: true })
 
-function startOAuth(args: IntegrationOAuthStartArgs) {
-  const baseUrl = useTaskViewMainUrl()
-  const token = $api.defaults.headers.common['Authorization']?.toString().replace('Bearer ', '') || ''
-  const params = new URLSearchParams({ projectId: String(props.projectId), token })
-  if (args.authType) params.set('authType', args.authType)
-  window.location.href = `${baseUrl}/module/integrations/oauth/${args.provider}?${params.toString()}`
+function startOAuth(args: Omit<IntegrationOAuthStartArgs, 'projectId'>) {
+  startIntegrationOAuth({ ...args, projectId: props.projectId })
 }
 </script>
