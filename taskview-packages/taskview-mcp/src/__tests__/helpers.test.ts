@@ -1,3 +1,4 @@
+import { AxiosError, AxiosHeaders } from 'axios'
 import { describe, it, expect } from 'vitest'
 import { ok, err } from '../tools/helpers.js'
 import { ts } from './setup.js'
@@ -44,6 +45,33 @@ describe('helpers', () => {
 
     expect(result.isError).toBe(true)
     expect(result.content[0].text).toBe(`Error: ${msg}`)
+  })
+
+  it('err adds the reason the API gave for a refused request', () => {
+    const refused = new AxiosError('Request failed with status code 403', 'ERR_BAD_REQUEST', undefined, undefined, {
+      status: 403,
+      statusText: 'Forbidden',
+      headers: {},
+      config: { headers: new AxiosHeaders() },
+      data: 'You do not have permission to kanban_can_manage',
+    })
+
+    const result = err(refused)
+
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toBe('Error: Request failed with status code 403: You do not have permission to kanban_can_manage')
+  })
+
+  it('err keeps the plain message when the API answered without a text reason', () => {
+    const failed = new AxiosError('Request failed with status code 500', 'ERR_BAD_RESPONSE', undefined, undefined, {
+      status: 500,
+      statusText: 'Internal Server Error',
+      headers: {},
+      config: { headers: new AxiosHeaders() },
+      data: { response: null },
+    })
+
+    expect(err(failed).content[0].text).toBe('Error: Request failed with status code 500')
   })
 
   it('err wraps unknown types', () => {

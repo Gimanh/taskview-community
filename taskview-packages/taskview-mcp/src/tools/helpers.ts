@@ -1,4 +1,5 @@
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js'
+import { isAxiosError } from 'axios'
 
 /**
  * Every tool declares all three hints explicitly. ChatGPT refuses to list an
@@ -18,7 +19,18 @@ export function ok(data: unknown) {
   return { content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] }
 }
 
+const API_REASON_MAX_LENGTH = 300
+
+function apiReason(e: unknown): string | null {
+  if (!isAxiosError(e) || typeof e.response?.data !== 'string') return null
+  const reason = e.response.data.trim()
+  if (!reason || reason.startsWith('<')) return null
+  return reason.slice(0, API_REASON_MAX_LENGTH)
+}
+
 export function err(e: unknown) {
-  const msg = e instanceof Error ? e.message : String(e)
+  const reason = apiReason(e)
+  const message = e instanceof Error ? e.message : String(e)
+  const msg = reason ? `${message}: ${reason}` : message
   return { content: [{ type: 'text' as const, text: `Error: ${msg}` }], isError: true as const }
 }
