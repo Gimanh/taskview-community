@@ -1,5 +1,8 @@
 <template>
-  <UCard variant="soft" :ui="{body:'w-full flex items-center justify-between p-4', root:'rounded-2xl'}">
+  <UCard
+    variant="soft"
+    :ui="{body:'w-full flex items-center justify-between p-4', root:'rounded-2xl'}"
+  >
     <div class="flex items-center gap-3 min-w-0">
       <UIcon
         name="i-lucide-key-round"

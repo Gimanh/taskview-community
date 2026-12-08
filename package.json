@@ -12,8 +12,10 @@
     "dev:webapp": "cd web && pnpm dev",
     "build:webapp": "cd web && pnpm build",
     "build:webapp:dev": "cd web && pnpm build:dev",
-    "build:packages": "pnpm --filter=taskview-api --filter=taskview-db-schemas run build",
+    "build:packages": "pnpm --filter=taskview-api --filter=taskview-db-schemas --filter=capacitor-widget-bridge run build",
     "dev:api": "cd api && pnpm dev",
+    "db:create": "cd api && pnpm db:create",
+    "db:migrate": "cd api && pnpm db:migrate",
     "build:api": "cd api && pnpm build",
     "install:all": "pnpm install",
     "update:all": "pnpm update -r",
@@ -31,9 +33,10 @@
     }
   },
   "engines": {
-    "node": ">=18.0.0",
-    "pnpm": ">=8.0.0"
+    "node": ">=24 <25",
+    "pnpm": ">=10.0.0"
   },
+  "packageManager": "pnpm@10.28.1",
   "dependencies": {
     "@types/passport": "^1.0.17",
     "@types/passport-github2": "^1.2.9",

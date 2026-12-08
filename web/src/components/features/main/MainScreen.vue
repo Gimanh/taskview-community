@@ -26,7 +26,7 @@
             data-testid="main-calendar-filters-toggle"
             @click="showCalendarFilters = !showCalendarFilters"
           />
-          <UButtonGroup size="md">
+          <UFieldGroup size="md">
             <UButton
               icon="i-lucide-list"
               :color="view === 'list' ? 'primary' : 'neutral'"
@@ -60,7 +60,7 @@
               data-testid="main-view-dashboard"
               @click="view = 'dashboard'"
             />
-          </UButtonGroup>
+          </UFieldGroup>
         </template>
       </UDashboardNavbar>
       <div

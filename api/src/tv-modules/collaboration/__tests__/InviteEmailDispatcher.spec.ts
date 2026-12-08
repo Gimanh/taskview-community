@@ -26,6 +26,7 @@ function mockDb(selectResults: unknown[][]) {
             const rows = queue.shift() ?? [];
             const query = {
                 limit: async () => rows,
+                // biome-ignore lint/suspicious/noThenProperty: stands in for a Drizzle query, which is awaited directly
                 then: (resolve: (rows: unknown[]) => void, reject: (err: unknown) => void) =>
                     Promise.resolve(rows).then(resolve, reject),
             };

@@ -66,17 +66,16 @@ export class CommentBodySanitizer {
     }
 
     private static withoutTrailingBlank(html: string): string {
-        const { PARAGRAPH_OPEN, PARAGRAPH_CLOSE, LINE_BREAK } = CommentBodySanitizer;
         let result = html.trimEnd();
-        while (result.endsWith(PARAGRAPH_CLOSE)) {
-            const open = result.lastIndexOf(PARAGRAPH_OPEN);
+        while (result.endsWith(CommentBodySanitizer.PARAGRAPH_CLOSE)) {
+            const open = result.lastIndexOf(CommentBodySanitizer.PARAGRAPH_OPEN);
             if (open === -1) break;
-            const inner = result.slice(open + PARAGRAPH_OPEN.length, result.length - PARAGRAPH_CLOSE.length);
-            if (inner.replaceAll(LINE_BREAK, '').trim() !== '') break;
+            const inner = result.slice(open + CommentBodySanitizer.PARAGRAPH_OPEN.length, result.length - CommentBodySanitizer.PARAGRAPH_CLOSE.length);
+            if (inner.replaceAll(CommentBodySanitizer.LINE_BREAK, '').trim() !== '') break;
             result = result.slice(0, open).trimEnd();
         }
-        const lastBreak = `${LINE_BREAK}${PARAGRAPH_CLOSE}`;
-        if (result.endsWith(lastBreak)) result = `${result.slice(0, result.length - lastBreak.length)}${PARAGRAPH_CLOSE}`;
+        const lastBreak = `${CommentBodySanitizer.LINE_BREAK}${CommentBodySanitizer.PARAGRAPH_CLOSE}`;
+        if (result.endsWith(lastBreak)) result = `${result.slice(0, result.length - lastBreak.length)}${CommentBodySanitizer.PARAGRAPH_CLOSE}`;
         return result.trim();
     }
 

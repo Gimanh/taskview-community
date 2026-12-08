@@ -1,5 +1,9 @@
 <template>
-  <UCard variant="soft" :ui="{body:'w-full flex items-center justify-between p-4', root:'rounded-2xl'}" class=" ">
+  <UCard
+    variant="soft"
+    :ui="{body:'w-full flex items-center justify-between p-4', root:'rounded-2xl'}"
+    class=" "
+  >
     <div class="flex items-start gap-3 min-w-0">
       <UIcon
         :name="deviceIcon"

@@ -1,5 +1,6 @@
 import cors from 'cors';
 import { RATE_LIMIT_SCOPE_HEADER } from '../core/rate-limit/rate-limit.config';
+import { CorsOriginError } from './cors-origin-error';
 
 const allow = new Set([
     ...(process.env.CORS_REMOVE_DEFAULT_ALLOWED_ORIGINS === 'true' ? [] : [
@@ -20,6 +21,6 @@ export const corsMiddleware = cors({
     origin(origin, cb) {
         if (!origin) return cb(null, true);
         if (allow.has(origin)) return cb(null, true);
-        return cb(new Error(`CORS blocked origin: ${origin}`), false);
+        return cb(new CorsOriginError(origin), false);
     },
 });

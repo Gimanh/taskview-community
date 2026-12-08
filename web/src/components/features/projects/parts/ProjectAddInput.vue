@@ -1,31 +1,31 @@
 <template>
-    <UInput
-      v-model="projectName"
-      :placeholder="placeholder ?? t('projects.addPlaceholder')"
-      size="xl"
-      variant="soft"
-      class="w-full"
-      data-testid="project-add-input"
-      data-tour="project-add"
-      @keydown.enter="addProject"
-    >
-      <template #trailing>
-        <UButton
-          v-if="projectName.trim()"
-          icon="i-lucide-corner-down-left"
-          color="primary"
-          variant="ghost"
-          size="xs"
-          :aria-label="t('projects.add')"
-          @click="addProject"
-        />
-        <UIcon
-          v-else
-          name="i-lucide-keyboard"
-          class="size-4 text-dimmed"
-        />
-      </template>
-    </UInput>
+  <UInput
+    v-model="projectName"
+    :placeholder="placeholder ?? t('projects.addPlaceholder')"
+    size="xl"
+    variant="soft"
+    class="w-full"
+    data-testid="project-add-input"
+    data-tour="project-add"
+    @keydown.enter="addProject"
+  >
+    <template #trailing>
+      <UButton
+        v-if="projectName.trim()"
+        icon="i-lucide-corner-down-left"
+        color="primary"
+        variant="ghost"
+        size="xs"
+        :aria-label="t('projects.add')"
+        @click="addProject"
+      />
+      <UIcon
+        v-else
+        name="i-lucide-keyboard"
+        class="size-4 text-dimmed"
+      />
+    </template>
+  </UInput>
 </template>
 
 <script setup lang="ts">

@@ -2,6 +2,7 @@ import { ImportMarkdown } from '../../core/ImportMarkdown';
 import type { JiraDcCodeBlockArgs } from './jira-dc.types';
 
 const MAX_DEPTH = 10;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: NUL marks the placeholders of held blocks, it cannot occur in the source
 const BLOCK_PLACEHOLDER = /^\u0000(\d+)\u0000$/;
 const CODE_BLOCK = /\{(code|noformat)(?::([^}]*))?\}([\s\S]*?)\{\1\}/g;
 const QUOTE_BLOCK = /\{quote\}([\s\S]*?)\{quote\}/g;
@@ -21,6 +22,7 @@ export class JiraDcWikiMarkup {
         const blocks: string[] = [];
         const hold = (block: string) => `\n\u0000${blocks.push(block) - 1}\u0000\n`;
 
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: NUL is stripped from the source so it can mark held blocks
         let text = source.replace(/\u0000/g, '').replace(/\r\n?/g, '\n');
         text = text.replace(CODE_BLOCK, (_, _kind: string, params: string | undefined, code: string) =>
             hold(JiraDcWikiMarkup.codeBlock({ params, code })),

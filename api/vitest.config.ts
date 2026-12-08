@@ -1,7 +1,10 @@
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { configDefaults, defineConfig } from 'vitest/config';
-import { conf } from './conf.private';
 import { SERIAL_SPECS } from './vitest.serial-specs';
+
+const privateEnvPath = path.join(__dirname, 'conf.private.json');
+const privateEnv: Record<string, string> = existsSync(privateEnvPath) ? JSON.parse(readFileSync(privateEnvPath, 'utf-8')) : {};
 
 export default defineConfig({
     test: {
@@ -36,7 +39,7 @@ export default defineConfig({
             FILE_STORAGE_S3_ACCESS_KEY: 'taskview',
             FILE_STORAGE_S3_SECRET_KEY: 'taskview-secret',
             FILE_STORAGE_S3_FORCE_PATH_STYLE: 'true',
-            ...conf,
+            ...privateEnv,
             APP_URL: 'http://localhost:3000',
         },
     },

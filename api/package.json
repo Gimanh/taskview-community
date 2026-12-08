@@ -14,6 +14,8 @@
     "test:serial": "vitest run --config vitest.serial.config.ts",
     "test:all": "vitest run && vitest run --config vitest.serial.config.ts",
     "files:migrate": "node ./dist/taskview-files-migrate.js",
+    "db:create": "bun ./src/migrations/migrate.ts --create",
+    "db:migrate": "bun ./src/migrations/migrate.ts",
     "type-check": "tsc --noEmit",
     "lint": "biome lint .",
     "format": "biome format --write .",

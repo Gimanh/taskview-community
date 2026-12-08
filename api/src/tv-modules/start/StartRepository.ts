@@ -4,7 +4,6 @@ import type { AppUser } from '../../core/AppUser';
 import { Database } from '../../modules/db';
 import { $logger } from '../../modules/logget';
 import type { TaskItemInDb } from '../../types/tasks.types';
-import { logError } from '../../utils/api';
 import { callWithCatch, escapeLike } from '../../utils/helpers';
 import { TaskItemForClient } from '../tasks/TaskItemForClient';
 import type {

@@ -1,7 +1,5 @@
 import type { BuildMessagingMessageArgs, MessagingEvent, MessagingMessage } from './types';
 
-type Audience = 'personal' | 'project';
-
 // Delivered message titles. English on the server, matching NotificationMessages —
 // the backend has no i18n/per-recipient locale, so notification text is English by
 // convention. (The event-selection UI is localized separately via frontend i18n.)

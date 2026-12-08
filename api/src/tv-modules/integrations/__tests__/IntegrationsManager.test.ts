@@ -29,7 +29,6 @@ vi.mock('../IntegrationsRepository', () => ({
 
 const { IntegrationsManager } = await import('../IntegrationsManager')
 const { encrypt, decrypt } = await import('../../../utils/crypto')
-const { TasksRepository } = await import('../../tasks/TasksRepository')
 type AppUserStub = ConstructorParameters<typeof IntegrationsManager>[0]
 
 const GITHUB_API = 'https://api.github.com'

@@ -15,6 +15,7 @@ update-taskview.sh
 *.tmp.*
 *.sh
 !build-docker.sh
+!test-db.sh
 !upload-server.sh
 dist
 mobile/SDK

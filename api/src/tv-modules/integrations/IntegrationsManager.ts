@@ -55,10 +55,8 @@ import { isValidRepoFullName } from './integrations.utils';
 
 export class IntegrationsManager {
     public readonly repository: IntegrationsRepository;
-    private readonly user: AppUser;
 
-    constructor(user: AppUser) {
-        this.user = user;
+    constructor(_user: AppUser) {
         this.repository = new IntegrationsRepository();
     }
 

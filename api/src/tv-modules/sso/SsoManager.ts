@@ -20,10 +20,8 @@ import {
 
 export class SsoManager {
   public readonly repository: SsoRepository
-  private readonly user: AppUser
 
-  constructor(user: AppUser) {
-    this.user = user
+  constructor(_user: AppUser) {
     this.repository = new SsoRepository()
   }
 
