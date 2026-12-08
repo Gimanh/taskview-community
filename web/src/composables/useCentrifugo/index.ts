@@ -6,10 +6,12 @@ import { useUserStore } from '@/stores/user.store'
 import { parseJwt } from '@/helpers/Helper'
 import type { RealtimeEvent, RealtimeHandler } from './types'
 import { eventHandlers } from './handlers'
+import { useCommentsStore } from '@/stores/comments.store'
 
 let centrifuge: Centrifuge | null = null
 let subscription: Subscription | null = null
 let initialized = false
+let wasDisconnected = false
 
 export function useCentrifugo() {
   const connected = ref(false)
@@ -38,10 +40,17 @@ export function useCentrifugo() {
 
       centrifuge.on('connected', () => {
         connected.value = true
+        if (wasDisconnected) useCommentsStore().refreshLoaded()
+        wasDisconnected = false
       })
 
       centrifuge.on('disconnected', () => {
         connected.value = false
+        wasDisconnected = true
+      })
+
+      centrifuge.on('connecting', () => {
+        wasDisconnected = true
       })
 
       subscription = centrifuge.newSubscription(`personal:#${userId}`)

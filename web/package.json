@@ -2,7 +2,7 @@
   "name": "web-nuxt-ui",
   "private": true,
   "type": "module",
-  "version": "1.58.9",
+  "version": "1.58.11",
   "scripts": {
     "dev": "vite",
     "build:packages": "pnpm --filter taskview-db-schemas build && pnpm --filter taskview-api build && pnpm --filter capacitor-widget-bridge build",
@@ -17,7 +17,9 @@
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:install": "playwright install chromium",
-    "test:e2e:skip-build": "SKIP_BUILD=1 playwright test"
+    "test:e2e:rebuild": "E2E_REBUILD=1 playwright test",
+    "test:e2e:dev": "E2E_DEV=1 playwright test",
+    "test:e2e:down": "bash e2e/docker-teardown.sh"
   },
   "dependencies": {
     "@capacitor-firebase/messaging": "^8.1.0",

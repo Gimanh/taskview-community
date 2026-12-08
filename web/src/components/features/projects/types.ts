@@ -7,4 +7,5 @@ export type ProjectSaveData = {
   description: string
   estimateUnit: 'hours' | 'points'
   color: string | null
+  deadline: string | null
 }

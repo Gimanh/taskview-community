@@ -7,8 +7,6 @@ import {
   createTaskViaApi,
   createTagViaApi,
   addTagToTaskViaApi,
-  getUiSettingsViaApi,
-  setUiSettingsViaApi,
 } from './test-helpers'
 
 async function openCalendar(page: Page, projectId: number, query = '') {
@@ -93,6 +91,18 @@ test.describe('Calendar', () => {
 
     await page.reload()
     await expect(page.getByTestId('calendar-view-month')).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('opens in the hours view and then in the view picked last', async ({ page }) => {
+    const projectId = await createProjectViaApi(page, `Calendar ${Date.now()}`)
+    await page.evaluate(() => localStorage.removeItem('store_task_view.task_view.taskview:calendar:view'))
+    await openCalendar(page, projectId)
+    await expect(page.getByTestId('calendar-view-hours')).toHaveAttribute('aria-pressed', 'true')
+
+    await page.getByTestId('calendar-view-list').click()
+    await openCalendar(page, projectId)
+    await expect(page.getByTestId('calendar-view-list')).toHaveAttribute('aria-pressed', 'true')
+    await page.evaluate(() => localStorage.removeItem('store_task_view.task_view.taskview:calendar:view'))
   })
 
   test('explains how to add tasks when nothing is scheduled', async ({ page }) => {
@@ -200,12 +210,12 @@ test.describe('Calendar', () => {
     await page.mouse.down()
     await page.mouse.move(start.x + start.width / 2, start.y + 4 + oneHour, { steps: 15 })
     // While dragging, the lifted copy shows the time it will land on
-    const shownTime = (await card.filter({ hasText: 'Meeting' }).last().locator('span').first().textContent())!.trim()
+    const shownTime = (await card.filter({ hasText: 'Meeting' }).last().getByTestId('calendar-task-time').locator('span').first().textContent())!.trim()
     await page.mouse.up()
 
     const patch = JSON.parse((await saved).request().postData()!)
     const savedLocal = new Date(`${patch.startDate}T${patch.startTime.slice(0, 5)}:00Z`)
-    expect(format(savedLocal, 'H:mm')).toBe(shownTime)
+    expect(format(savedLocal, 'h:mm a')).toBe(shownTime)
     expect(savedLocal.getTime()).toBeGreaterThan(new Date(`${day}T10:00:00`).getTime())
     expect(savedLocal.getMinutes() % 5).toBe(0)
   })
@@ -254,17 +264,25 @@ test.describe('Calendar', () => {
   test('opens a project on its calendar when that is the default view', async ({ page }) => {
     const name = `Calendar ${Date.now()}`
     await createProjectViaApi(page, name)
-    // Settings are shared by every test of the user: change only the view and put them back after
-    const previous = await getUiSettingsViaApi(page)
-    await setUiSettingsViaApi(page, { ...previous, defaultView: 'calendar' })
-    try {
-      await page.reload()
-      await page.getByTestId('project-select-trigger').click()
-      await page.getByTestId(`project-option-${name}`).click()
-      await expect(page).toHaveURL(/\/calendar/)
-    } finally {
-      await setUiSettingsViaApi(page, previous)
-    }
+    // Settings are shared by every test of the user and other workers save them too, so the view is set only
+    // in what this page receives, not on the server
+    await page.route('**/module/ui-preferences', async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback()
+      const response = await route.fetch()
+      const body = await response.json()
+      const preferences = body.response ?? {}
+      await route.fulfill({
+        response,
+        json: { ...body, response: { ...preferences, __settings__: { ...preferences.__settings__, defaultView: 'calendar' } } },
+      })
+    })
+    const settingsLoaded = page.waitForResponse((response) => response.url().endsWith('/module/ui-preferences') && response.request().method() === 'GET')
+    await page.reload()
+    await settingsLoaded
+
+    await page.getByTestId('project-select-trigger').click()
+    await page.getByTestId(`project-option-${name}`).click()
+    await expect(page).toHaveURL(/\/calendar/)
   })
 
   test('adds a half-hour task from a click in the hours view', async ({ page }) => {

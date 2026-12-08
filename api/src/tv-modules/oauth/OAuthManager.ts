@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto'
-import type { OAuthClientsSchemaTypeForSelect, OAuthGrantsSchemaTypeForSelect } from 'taskview-db-schemas'
+import type { OAuthClientsSchemaTypeForSelect } from 'taskview-db-schemas'
 import { OAuthRepository } from './OAuthRepository'
 import {
     OAUTH_ACCESS_TOKEN_PREFIX,

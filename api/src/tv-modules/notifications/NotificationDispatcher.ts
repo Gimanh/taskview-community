@@ -50,26 +50,37 @@ export class NotificationDispatcher implements Dispatcher {
     }
 
     private async onTaskCreated(data: AppEvents['task.created']): Promise<void> {
-        if (!data.task.endDate) return;
+        const hasStartTime = !!data.task.startDate && !!data.task.startTime;
+        if (!data.task.endDate && !hasStartTime) return;
         // Recurring instances remind about their deadline only when the series
         // opted in — otherwise a daily series becomes a daily notification.
         if (data.task.recurrenceRuleId) {
             const rule = await new RecurrenceRepository().getById(data.task.recurrenceRuleId);
             if (rule && !rule.notifyOnOccurrence) return;
         }
-        await this.deadlineScheduler.schedule(data.task, data.initiatorId);
+        if (data.task.endDate) await this.deadlineScheduler.schedule(data.task, data.initiatorId);
+        if (hasStartTime) await this.deadlineScheduler.scheduleStart(data.task);
     }
 
     private async onTaskUpdated(data: AppEvents['task.updated']): Promise<void> {
         if (data.changes.complete === true) {
             this.notificationsRepo.deleteByTaskAndType(data.task.id, NotificationType.DEADLINE);
             await this.deadlineScheduler.cancel(data.task.id);
+            await this.deadlineScheduler.cancelStart(data.task.id);
             return;
         }
 
         const hasDeadlineChange =
             data.changes.endDate !== undefined ||
             data.changes.endTime !== undefined;
+
+        const hasStartChange =
+            data.changes.startDate !== undefined ||
+            data.changes.startTime !== undefined;
+
+        if (hasStartChange || hasDeadlineChange) {
+            await this.deadlineScheduler.scheduleStart(data.task);
+        }
 
         if (!hasDeadlineChange) return;
 
@@ -90,11 +101,15 @@ export class NotificationDispatcher implements Dispatcher {
 
         this.notificationsRepo.deleteByTaskAndType(instance.id, NotificationType.DEADLINE);
         await this.deadlineScheduler.cancel(instance.id);
+        await this.deadlineScheduler.cancelStart(instance.id);
 
-        if (data.rule.notifyOnOccurrence && instance.endDate) {
+        if (!data.rule.notifyOnOccurrence) return;
+
+        if (instance.endDate) {
             $logger.info(`[NotificationDispatcher] Scheduling occurrence deadline for task=${instance.id}, rule=${data.rule.id}`);
             await this.deadlineScheduler.schedule(instance, data.initiatorId);
         }
+        await this.deadlineScheduler.scheduleStart(instance);
     }
 
     private async onAssigneesChanged(data: AppEvents['task.assigneesChanged']): Promise<void> {
@@ -176,6 +191,7 @@ export class NotificationDispatcher implements Dispatcher {
     private async onTaskDeleted(data: AppEvents['task.deleted']): Promise<void> {
         this.notificationsRepo.deleteByTaskAndType(data.taskId, NotificationType.DEADLINE);
         await this.deadlineScheduler.cancel(data.taskId);
+        await this.deadlineScheduler.cancelStart(data.taskId);
     }
 
     private async resolveOrganizationId(goalId: number): Promise<number | null> {

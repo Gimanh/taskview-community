@@ -112,6 +112,7 @@ export const useCalendarStore = defineStore('use-calendar-store', {
       const filters: TaskFilters = {
         ...(query.assignees.length ? { assignees: query.assignees } : {}),
         ...(query.priorities.length ? { priorities: query.priorities } : {}),
+        ...(query.lists.length ? { lists: query.lists } : {}),
       }
       const cursor = this.unscheduledCursor
       const tasks = await $tvApi.tasks

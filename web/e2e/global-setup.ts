@@ -1,25 +1,34 @@
-import { execSync } from 'node:child_process'
-import { readFileSync, existsSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { E2E_API_URL, E2E_IS_DEV, E2E_WEB_URL } from './e2e-env'
 
-function loadEnv(dir: string) {
-  const envPath = path.join(dir, '.env')
-  if (!existsSync(envPath)) return
-  for (const line of readFileSync(envPath, 'utf-8').split('\n')) {
-    const m = line.match(/^([^#=]+)=(.*)$/)
-    if (m) process.env[m[1].trim()] = m[2].trim()
+async function isUp(url: string): Promise<boolean> {
+  try {
+    await fetch(url)
+    return true
+  } catch {
+    return false
   }
 }
 
+function imagesExist(): boolean {
+  try {
+    execFileSync('docker', ['image', 'inspect', 'taskview-ce-e2e/api:local', 'taskview-ce-e2e/migration:local', 'taskview-ce-e2e/web:local'], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+// E2E_REBUILD=1 rebuilds the images from the current source and starts a fresh stack. Without it a running
+// stack is used as it is, and a stopped one is started from the images of the last build.
 export default async function globalSetup() {
-  const e2eDir = path.dirname(fileURLToPath(import.meta.url))
-  const projectDir = path.join(e2eDir, '..')
-  loadEnv(projectDir)
-  const setupScript = path.join(e2eDir, 'docker-setup.sh')
-  execSync(`bash "${setupScript}"`, {
-    stdio: 'inherit',
-    cwd: path.join(e2eDir, '../../..'),
-    env: process.env,
-  })
+  if (E2E_IS_DEV) return
+
+  const rebuild = process.env.E2E_REBUILD === '1' || !imagesExist()
+  if (!rebuild && (await isUp(E2E_API_URL)) && (await isUp(E2E_WEB_URL))) return
+
+  const setupScript = path.join(path.dirname(fileURLToPath(import.meta.url)), 'docker-setup.sh')
+  execFileSync('bash', [setupScript], { stdio: 'inherit', env: { ...process.env, SKIP_BUILD: rebuild ? '0' : '1' } })
 }

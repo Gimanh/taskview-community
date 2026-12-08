@@ -65,6 +65,7 @@
 </template>
 
 <script setup lang="ts">
+import { isEndpointRateLimit, isRequestLimitRefusal } from '@/helpers/rateLimit'
 import { type } from 'arktype'
 import qs from 'qs'
 import { ref, reactive } from 'vue'
@@ -128,8 +129,9 @@ async function onSubmit() {
       await redirectToUser(router)
     }
   } catch (error: unknown) {
+    if (isRequestLimitRefusal(error)) return
     const status = (error as { response?: { status?: number } }).response?.status
-    const description = status === 429
+    const description = isEndpointRateLimit(error)
       ? t('auth.tooManyAttempts')
       : status === 403
         ? t('auth.invalidCredentials')

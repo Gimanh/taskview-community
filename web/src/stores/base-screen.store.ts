@@ -5,6 +5,7 @@ import $api from '@/helpers/axios'
 import { $tvApi } from '@/plugins/axios'
 import { useTagsStore } from '@/stores/tag.store'
 import {
+  type BaseScreenSearchArgs,
   type BaseScreenSearchResponse,
   type BaseScreenState,
   FILTER_DEFAULT,
@@ -116,18 +117,18 @@ export const useBaseScreenStore = defineStore('base-screen-store', {
         localTask.complete = task.complete
 
         switch (prop) {
-          case 'tasks':
-            this.processLastAdded(task)
-            break
-          case 'tasksToday':
-            this.processToday(task)
-            break
-          case 'tasksUpcoming':
-            this.processUpcoming(task)
-            break
-          case 'tasksLastCompleted':
-            this.processLastCompleted(task)
-            break
+        case 'tasks':
+          this.processLastAdded(task)
+          break
+        case 'tasksToday':
+          this.processToday(task)
+          break
+        case 'tasksUpcoming':
+          this.processUpcoming(task)
+          break
+        case 'tasksLastCompleted':
+          this.processLastCompleted(task)
+          break
         }
       }
     },
@@ -207,9 +208,12 @@ export const useBaseScreenStore = defineStore('base-screen-store', {
       }
     },
 
-    async searchTaskRequest(taskDescription: string): Promise<BaseScreenSearchResponse> {
+    async searchTaskRequest(args: BaseScreenSearchArgs): Promise<BaseScreenSearchResponse> {
       const orgStore = useOrganizationStore()
-      const params = new URLSearchParams({ description: taskDescription })
+      const params = new URLSearchParams({
+        description: args.description,
+        includeCompleted: args.includeCompleted ? '1' : '0',
+      })
       if (orgStore.currentOrg) {
         params.set('organizationId', String(orgStore.currentOrg.id))
       }

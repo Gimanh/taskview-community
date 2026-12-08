@@ -1,0 +1,34 @@
+# The database of the API specs (npx vitest run): PostgreSQL on localhost:15433 with the migrations of the
+# current source. Started by vitest itself through test-db.sh; nothing here touches a local dev database.
+
+name: taskview-api-tests
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    command: postgres -c max_connections=400
+    env_file:
+      - ./test-db.env
+    ports:
+      - "15433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tvdbuser -d taskviewdb"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+
+  migration:
+    image: taskview-api-tests/migration:local
+    restart: "no"
+    profiles: ["migrate"]
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - ./test-db.env
+
+volumes:
+  pgdata:

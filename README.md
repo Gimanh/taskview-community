@@ -277,54 +277,7 @@ TaskView is primarily built with:
 
 ## Local development
 
-These instructions are intended for contributors and local development, not for production deployment.
-
-### Prerequisites
-
-You need the following tools:
-
-* Docker
-* PostgreSQL
-* Bun
-* pnpm
-
-On macOS, PostgreSQL can be installed using [Postgres.app](https://postgresapp.com/).
-
-### Install dependencies
-
-From the repository root:
-
-```sh
-pnpm install
-```
-
-### Configure the API
-
-Create an environment file in the `api` directory:
-
-```sh
-cp api/.env.example api/.env
-```
-
-Update `api/.env` with your local database credentials and application configuration.
-
-### Start the web application
-
-```sh
-cd web
-pnpm dev
-```
-
-### Start the API
-
-In a separate terminal:
-
-```sh
-cd api
-pnpm start
-```
-
-The API uses Bun in the local development environment.
+The step-by-step setup for running TaskView from source (dependencies, database, migrations, API and web app) is in [CONTRIBUTING.md](CONTRIBUTING.md#local-development).
 
 ## Building Docker images
 

@@ -1,7 +1,26 @@
 packages:
   - 'web'
   - 'api'
-  - 'site/*' 
   - 'taskview-packages/*' 
 public-hoist-pattern:
   - arktype
+# The same override as "pnpm.overrides" in package.json: pnpm 11+ reads settings
+# only from this file, older versions read the package.json field. Keep both in sync.
+overrides:
+  pg: 8.20.0
+
+# Dependencies allowed to run install scripts. pnpm 11 refuses to run any
+# script of the workspace while a dependency with a build script is not listed.
+allowBuilds:
+  '@parcel/watcher': true
+  bun: true
+  esbuild: true
+  sharp: true
+  vue-demi: true
+  '@firebase/util': false
+  aws-sdk: false
+  core-js: false
+  cpu-features: false
+  maplibre-gl: false
+  protobufjs: false
+  ssh2: false

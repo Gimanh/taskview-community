@@ -22,6 +22,8 @@ type FakeSetup = {
     // Files of the source project; anything else a note names does not exist there
     files?: TaskNoteFile[];
     shared?: string[];
+    // Files attached to the comments of the tasks
+    commentFiles?: string[];
     source?: GoalPermissionType[];
     target?: GoalPermissionType[];
     quota?: FileQuotaState;
@@ -43,6 +45,7 @@ function plan(setup: FakeSetup = {}) {
     const files = setup.files ?? [file(FILE_A)];
     const repository = {
         fetchNotes: async (taskIds: number[]) => taskIds.map((id) => ({ id, note: notes[id] ?? null })),
+        fetchCommentFileIds: async () => setup.commentFiles ?? [],
         fetchFilesInGoal: async (args: TaskNoteFilesInGoalArgs) =>
             args.goalId === SOURCE ? files.filter((f) => args.fileIds.includes(f.id)) : [],
         findSharedFileIds: async (args: TaskNoteSharedFilesArgs) => new Set((setup.shared ?? []).filter((id) => args.fileIds.includes(id))),
@@ -75,6 +78,20 @@ describe('TaskNoteFilesPlanner', () => {
 
     it('copies every file when the task itself is copied', async () => {
         expect(await plan({ mode: 'copy' })).toEqual({ moveIds: [], copyIds: [FILE_A], leftIds: [] });
+    });
+
+    it('takes the attachments of comments along when the task moves', async () => {
+        const setup = { notes: { [ROOT]: null }, files: [file(FILE_A), file(FILE_B)], commentFiles: [FILE_A, FILE_B], shared: [FILE_B] };
+        expect(await plan(setup)).toEqual({ moveIds: [FILE_A], copyIds: [FILE_B], leftIds: [] });
+    });
+
+    it('plans a file shown in the note and attached to a comment once', async () => {
+        expect(await plan({ commentFiles: [FILE_A] })).toEqual({ moveIds: [FILE_A], copyIds: [], leftIds: [] });
+    });
+
+    it('leaves the attachments of comments alone when the task is copied: the comments stay with the original', async () => {
+        const setup = { mode: 'copy' as const, notes: { [ROOT]: null }, files: [file(FILE_A)], commentFiles: [FILE_A] };
+        expect(await plan(setup)).toEqual({ moveIds: [], copyIds: [], leftIds: [] });
     });
 
     it('copies instead of moving without the right to manage files in the source project', async () => {

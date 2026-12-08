@@ -1,4 +1,6 @@
 import axios from 'axios';
+import { timingSafeEqual } from 'crypto';
+import type { GitLabDeleteWebhookArgs } from '../types';
 
 export const GITLAB_BASE_URL = process.env.GITLAB_BASE_URL || 'https://gitlab.com';
 const GITLAB_API_URL = process.env.GITLAB_API_URL || `${GITLAB_BASE_URL}/api/v4`;
@@ -153,8 +155,18 @@ export async function createGitLabWebhook(
     return { id: res.data.id };
 }
 
+export async function deleteGitLabWebhook(args: GitLabDeleteWebhookArgs): Promise<void> {
+    await axios.delete(`${GITLAB_API_URL}/projects/${args.projectId}/hooks/${encodeURIComponent(args.webhookId)}`, {
+        headers: {
+            Authorization: `Bearer ${args.accessToken}`,
+        },
+    });
+}
+
 export function verifyGitLabWebhookToken(headerToken: string, secret: string): boolean {
-    return headerToken === secret;
+    const received = Buffer.from(headerToken);
+    const expected = Buffer.from(secret);
+    return received.length === expected.length && timingSafeEqual(received, expected);
 }
 
 export async function updateGitLabIssueState(

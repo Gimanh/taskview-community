@@ -35,6 +35,11 @@ export type NoteCodeTreeNode = {
   children?: NoteCodeTreeNode[]
 }
 
+export type NoteCodeDetected = {
+  language: string | null
+  children: NoteCodeTreeNode[]
+}
+
 export type NoteCodeFlattenArgs = {
   nodes: NoteCodeTreeNode[]
   inherited: string[]

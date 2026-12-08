@@ -29,13 +29,13 @@
           <div class="flex justify-end gap-2">
             <UButton
               color="neutral"
-              variant="outline"
+              variant="soft"
               @click="model = false"
             >
               {{ t('common.cancel') }}
             </UButton>
             <UButton
-              variant="outline"
+              variant="soft"
               data-testid="kanban-edit-save"
               @click="save"
             >

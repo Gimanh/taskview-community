@@ -179,7 +179,7 @@ export class RecurrenceGenerator {
 
         const statusId = await this.resolveStatusId({ rule, tx });
         const goalListId = await this.resolveGoalListId({ rule, tx });
-        const kanbanOrder = await this.nextKanbanOrder({ goalId: rule.goalId, tx });
+        const kanbanOrder = await new TasksRepository().takeTopPlace({ goalId: rule.goalId, tx });
 
         // Tasks store UTC instants; the series is anchored to wall-clock time in
         // its timezone, so the instant is recomputed per occurrence (DST-aware).
@@ -244,17 +244,5 @@ export class RecurrenceGenerator {
             .where(and(eq(GoalsListSchema.id, args.rule.templateGoalListId), eq(GoalsListSchema.goalId, args.rule.goalId)))
             .limit(1);
         return rows[0]?.id ?? null;
-    }
-
-    /** Same top-of-board convention as manual creation (getNextKanbanOrder), but inside the transaction. */
-    private async nextKanbanOrder(args: {
-        goalId: number;
-        tx: Parameters<Parameters<Database['dbDrizzle']['transaction']>[0]>[0];
-    }): Promise<number> {
-        const rows = await args.tx
-            .select({ minKanbanOrder: sql<number | null>`MIN(${TasksSchema.kanbanOrder})` })
-            .from(TasksSchema)
-            .where(eq(TasksSchema.goalId, args.goalId));
-        return (rows[0]?.minKanbanOrder ?? 0) - TasksRepository.KANBAN_ORDER_GAP;
     }
 }

@@ -3,10 +3,21 @@ import { Database } from '../../modules/db';
 import type { GoalItemInDb } from '../../types/goal.type';
 import { logError } from '../../utils/api';
 import { updateQuery } from '../../utils/db-helper';
-import type { KanbanGoalTaskArgs, KanbanReorderStatusesArgs, KanbanStatusItemInDb, StatusBelongsToGoalArgs } from './types';
+import type {
+    KanbanColumnPlace,
+    KanbanColumnPlacesArgs,
+    KanbanDeleteStatusArgs,
+    KanbanOrderGap,
+    KanbanPlaceTaskArgs,
+    KanbanReorderStatusesArgs,
+    KanbanSpreadColumnArgs,
+    KanbanStatusItemInDb,
+    StatusBelongsToGoalArgs,
+} from './types';
+import { KANBAN_MIN_ORDER_GAP } from './kanban.config';
+import { TasksRepository } from '../tasks/TasksRepository';
 import { callWithCatch } from '../../utils/helpers';
-import { and, asc, eq, gt, gte, isNull, lt, lte, sql } from 'drizzle-orm';
-import { PgDialect } from 'drizzle-orm/pg-core';
+import { and, asc, eq, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 
 export class KanbanRepository {
     private readonly db: Database;
@@ -73,10 +84,106 @@ export class KanbanRepository {
         return !!(result.rowCount && result.rowCount > 0);
     }
 
-    async deleteStatus(id: KanbanStatusItemInDb['id']): Promise<boolean> {
-        const del = await this.db.query('delete from tasks.statuses where id = $1', [id]).catch(logError);
-        if (!del) return false;
-        return del.rowCount !== null;
+    /**
+     * Deletes a column. Its tasks go to the backlog, and the places they held in the column may be taken there, so
+     * they are put on top of the backlog first, in the order they had.
+     */
+    async deleteStatus(args: KanbanDeleteStatusArgs): Promise<boolean> {
+        const result = await callWithCatch(() => this.db.dbDrizzle.transaction(async (tx) => {
+            const top = await new TasksRepository().takeTopPlace({ tx, goalId: args.goalId });
+            const tasks = await this.columnPlaces({ tx, goalId: args.goalId, columnId: args.id });
+            if (tasks.length > 0) {
+                const places = new Map(tasks.map((task, index) => [task.id, top - (tasks.length - 1 - index) * TasksRepository.KANBAN_ORDER_GAP]));
+                await tx
+                    .update(TasksSchema)
+                    .set({ statusId: null, kanbanOrder: this.placeByTask(places) })
+                    .where(inArray(TasksSchema.id, [...places.keys()]));
+            }
+            await tx.delete(TasksStatusesSchema).where(and(eq(TasksStatusesSchema.id, args.id), eq(TasksStatusesSchema.goalId, args.goalId)));
+            return true;
+        }));
+        return result === true;
+    }
+
+    /**
+     * Puts a task into a column at the place it was dropped at. The place is computed from the tasks that are in
+     * the column at that moment, and two drops computing it at once would take the same one, so the project row
+     * is locked from the reading of the column to the writing of the task.
+     */
+    async placeTask(args: KanbanPlaceTaskArgs): Promise<TasksSchemaTypeForSelect | null> {
+        const result = await callWithCatch(() => this.db.dbDrizzle.transaction(async (tx) => {
+            const top = await new TasksRepository().takeTopPlace({ tx, goalId: args.goalId });
+            const column = (await this.columnPlaces({ tx, goalId: args.goalId, columnId: args.columnId })).filter((task) => task.id !== args.taskId);
+
+            const above = column.findIndex((task) => task.id === args.prevTaskId);
+            const below = column.findIndex((task) => task.id === args.nextTaskId);
+            const index = above !== -1 ? above + 1 : below !== -1 ? below : 0;
+            let [lower, upper] = [column[index - 1]?.kanbanOrder, column[index]?.kanbanOrder];
+
+            if (lower !== undefined && upper !== undefined && !this.hasRoomBetween({ lower, upper })) {
+                const spread = await this.spreadColumn({ tx, column });
+                [lower, upper] = [spread[index - 1], spread[index]];
+                await this.bumpColumnVersion({ tx, goalId: args.goalId, columnId: args.columnId });
+            }
+
+            const kanbanOrder =
+                lower !== undefined && upper !== undefined
+                    ? (lower + upper) / 2
+                    : lower !== undefined
+                      ? lower + TasksRepository.KANBAN_ORDER_GAP
+                      : upper !== undefined
+                        ? upper - TasksRepository.KANBAN_ORDER_GAP
+                        : top;
+
+            return tx
+                .update(TasksSchema)
+                .set({ statusId: args.columnId, kanbanOrder })
+                .where(and(eq(TasksSchema.id, args.taskId), eq(TasksSchema.goalId, args.goalId)))
+                .returning();
+        }));
+        return result?.[0] ?? null;
+    }
+
+    private hasRoomBetween(args: KanbanOrderGap): boolean {
+        const middle = (args.lower + args.upper) / 2;
+        return args.upper - args.lower >= KANBAN_MIN_ORDER_GAP && middle > args.lower && middle < args.upper;
+    }
+
+    private async columnPlaces(args: KanbanColumnPlacesArgs): Promise<KanbanColumnPlace[]> {
+        const rows = await args.tx
+            .select({ id: TasksSchema.id, kanbanOrder: TasksSchema.kanbanOrder })
+            .from(TasksSchema)
+            .where(and(
+                eq(TasksSchema.goalId, args.goalId),
+                args.columnId === null ? isNull(TasksSchema.statusId) : eq(TasksSchema.statusId, args.columnId),
+                isNotNull(TasksSchema.kanbanOrder),
+            ))
+            .orderBy(asc(TasksSchema.kanbanOrder));
+        return rows.map((row) => ({ id: row.id, kanbanOrder: row.kanbanOrder as number }));
+    }
+
+    // Every new place is above every old one, so no task takes a place another still holds while they are rewritten
+    private async spreadColumn(args: KanbanSpreadColumnArgs): Promise<number[]> {
+        const highest = args.column[args.column.length - 1].kanbanOrder;
+        const places = new Map(args.column.map((task, index) => [task.id, highest + (index + 1) * TasksRepository.KANBAN_ORDER_GAP]));
+        await args.tx
+            .update(TasksSchema)
+            .set({ kanbanOrder: this.placeByTask(places) })
+            .where(inArray(TasksSchema.id, [...places.keys()]));
+        return [...places.values()];
+    }
+
+    private placeByTask(places: Map<number, number>) {
+        const branches = [...places].map(([taskId, place]) => sql`WHEN ${taskId} THEN ${place}::double precision`);
+        return sql<number>`CASE ${TasksSchema.id} ${sql.join(branches, sql` `)} ELSE ${TasksSchema.kanbanOrder} END`;
+    }
+
+    private async bumpColumnVersion(args: KanbanColumnPlacesArgs): Promise<void> {
+        if (args.columnId === null) {
+            await args.tx.update(GoalsSchema).set({ backlogVersion: sql`${GoalsSchema.backlogVersion} + 1` }).where(eq(GoalsSchema.id, args.goalId));
+            return;
+        }
+        await args.tx.update(TasksStatusesSchema).set({ columnVersion: sql`${TasksStatusesSchema.columnVersion} + 1` }).where(eq(TasksStatusesSchema.id, args.columnId));
     }
 
     async fetchStatus(id: KanbanStatusItemInDb['id']): Promise<KanbanStatusItemInDb | null> {
@@ -111,117 +218,6 @@ export class KanbanRepository {
             kanbanOrder: TasksSchema.kanbanOrder, id: TasksSchema.id
         }).from(TasksSchema).where(and(...conditions)).orderBy(asc(TasksSchema.kanbanOrder)));
         return result ?? null;
-    }
-
-    async getNextTaskByKanbanOrder(data: {
-        goalId: GoalItemInDb['id'],
-        columnId: TasksSchemaTypeForSelect['statusId'],
-        kanbanOrder: TasksSchemaTypeForSelect['kanbanOrder']
-    }): Promise<TasksSchemaTypeForSelect | null> {
-        const conditions = [
-            eq(TasksSchema.goalId, data.goalId),
-            data.columnId === null ? isNull(TasksSchema.statusId) : eq(TasksSchema.statusId, data.columnId),
-            ...(data.kanbanOrder !== null ? [gt(TasksSchema.kanbanOrder, data.kanbanOrder)] : []),
-        ];
-
-        const result = await callWithCatch(() => this.db.dbDrizzle.select().from(TasksSchema)
-            .where(and(
-                ...conditions
-            )).orderBy(asc(TasksSchema.kanbanOrder)).limit(1));
-
-        return result?.[0] ?? null;
-    }
-
-    async getPreviousTaskByKanbanOrder(data: {
-        goalId: GoalItemInDb['id'],
-        columnId: TasksSchemaTypeForSelect['statusId'],
-        kanbanOrder: TasksSchemaTypeForSelect['kanbanOrder']
-    }): Promise<TasksSchemaTypeForSelect | null> {
-        const conditions = [
-            eq(TasksSchema.goalId, data.goalId),
-            data.columnId === null ? isNull(TasksSchema.statusId) : eq(TasksSchema.statusId, data.columnId),
-            ...(data.kanbanOrder !== null ? [lt(TasksSchema.kanbanOrder, data.kanbanOrder)] : []),
-        ];
-
-        const result = await callWithCatch(() => this.db.dbDrizzle.select().from(TasksSchema)
-            .where(and(
-                ...conditions
-            )).orderBy(asc(TasksSchema.kanbanOrder)).limit(1));
-
-        return result?.[0] ?? null;
-    }
-
-    async getGoalTask(args: KanbanGoalTaskArgs): Promise<TasksSchemaTypeForSelect | null> {
-        const result = await callWithCatch(() => this.db.dbDrizzle
-            .select()
-            .from(TasksSchema)
-            .where(and(eq(TasksSchema.id, args.taskId), eq(TasksSchema.goalId, args.goalId))));
-        if (!result) {
-            return null;
-        }
-        return result[0];
-    }
-
-    async updateTasksOrder(data: { id: number, kanbanOrder: number | null }[]): Promise<boolean> {
-        if (!data || data.length === 0) {
-            return false;
-        }
-
-        if (!data || data.length === 0) {
-            return false;
-        }
-
-        const filtered = data.filter((d) => typeof d.id === 'number');
-
-        if (filtered.length === 0) {
-            return false;
-        }
-
-        try {
-            const query = sql`
-              UPDATE ${TasksSchema}
-              SET kanban_order = CASE id
-                ${sql.join(
-                filtered.map(d =>
-                    d.kanbanOrder === null
-                        ? sql`WHEN ${d.id} THEN NULL`
-                        : sql`WHEN ${d.id} THEN ${d.kanbanOrder}::double precision`
-                ),
-                sql` `
-            )}
-                ELSE kanban_order
-              END
-              WHERE id IN (${sql.join(filtered.map(d => d.id), sql`, `)})
-            `;
-
-            // const pgDialect = new PgDialect();
-            // const compiledQuery = pgDialect.sqlToQuery(query);
-
-            // console.log('SQL:', compiledQuery.sql);
-            // console.log('Params:', compiledQuery.params);
-
-            await this.db.dbDrizzle.execute(query);
-
-            return true;
-        } catch (error) {
-            logError(error);
-            return false;
-        }
-    }
-
-    async updateColumnVersion(goalId: GoalItemInDb['id'], columnId: KanbanStatusItemInDb['id'] | null): Promise<boolean> {
-        if (columnId === null) {
-            const result = callWithCatch(() => this.db.dbDrizzle.update(GoalsSchema)
-                .set({ backlogVersion: sql`${GoalsSchema.backlogVersion} + 1`, })
-                .where(eq(GoalsSchema.id, goalId)));
-            return result !== null;
-        }
-
-        const result = callWithCatch(() => this.db.dbDrizzle.update(TasksStatusesSchema)
-            .set({ columnVersion: sql`${TasksStatusesSchema.columnVersion} + 1`, })
-            .where(eq(TasksStatusesSchema.id, columnId)));
-
-        return result !== null;
     }
 
     async getColumnVersion(goalId: GoalItemInDb['id'], columnId: KanbanStatusItemInDb['id'] | null): Promise<number | null> {

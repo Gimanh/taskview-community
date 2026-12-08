@@ -107,6 +107,7 @@
 </template>
 
 <script setup lang="ts">
+import { isEndpointRateLimit, isRequestLimitRefusal } from '@/helpers/rateLimit'
 import { type } from 'arktype'
 import { isAxiosError } from 'axios'
 import { ref, computed, reactive, onMounted } from 'vue'
@@ -167,7 +168,8 @@ async function sendCode() {
     await $api.post('/module/auth/password/change/code')
     showCodeModal.value = true
   } catch (error) {
-    const isCooldown = isAxiosError(error) && error.response?.status === 429
+    if (isRequestLimitRefusal(error)) return
+    const isCooldown = isEndpointRateLimit(error)
     toast.add({
       title: isCooldown ? t('account.passwordCodeCooldown') : t('account.passwordCodeSendError'),
       color: 'error',

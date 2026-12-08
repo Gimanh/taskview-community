@@ -10,10 +10,18 @@ import { GoalPermissions } from '../../../types/auth.types';
 import { getNotificationService } from '../NotificationService';
 import { NotificationMessages } from '../NotificationMessages';
 import { DeviceTokensRepository } from '../repositories/DeviceTokensRepository';
-import { NotificationType, type DeadlineJobData, type DeadlineRecipient, type TaskWithDeadline } from '../types';
-import { parseUtcTime, localHourToUtc } from '../utils';
+import {
+    NotificationType,
+    type DeadlineJobData,
+    type DeadlineRecipient,
+    type ScheduledDeliveryArgs,
+    type StartJobData,
+    type TaskWithDeadline,
+} from '../types';
+import { parseUtcTime, localHourToUtc, resolveStartMoment } from '../utils';
 
 const DEADLINE_JOB = 'deadline-notification';
+const START_JOB = 'task-start-notification';
 const DEFAULT_MORNING_HOUR = 9;
 
 export class DeadlineScheduler {
@@ -62,10 +70,39 @@ export class DeadlineScheduler {
         await cancelJobBySingletonKey(DEADLINE_JOB, this.singletonKey(taskId));
     }
 
+    async scheduleStart(task: TaskWithDeadline): Promise<void> {
+        await this.cancelStart(task.id);
+
+        const startAt = resolveStartMoment({ task, now: new Date() });
+        if (!startAt || !task.startDate || !task.startTime) return;
+
+        const data: StartJobData = {
+            taskId: task.id,
+            description: task.description ?? '',
+            goalId: task.goalId,
+            goalListId: task.goalListId,
+            organizationId: await this.resolveOrganizationId(Database.getInstance(), task.goalId),
+            startDate: task.startDate,
+            startTime: task.startTime,
+        };
+
+        $logger.info(`[DeadlineScheduler] Scheduling start task=${task.id} at=${startAt.toISOString()}`);
+
+        await getJobQueue().send(START_JOB, data, {
+            startAfter: startAt,
+            singletonKey: this.startSingletonKey(task.id),
+        });
+    }
+
+    async cancelStart(taskId: number): Promise<void> {
+        await cancelJobBySingletonKey(START_JOB, this.startSingletonKey(taskId));
+    }
+
     async registerWorker(): Promise<void> {
         const boss = getJobQueue();
         const db = Database.getInstance();
 
+        await this.registerStartWorker();
         await boss.createQueue(DEADLINE_JOB);
 
         await boss.work<DeadlineJobData>(DEADLINE_JOB, async ([job]) => {
@@ -101,29 +138,91 @@ export class DeadlineScheduler {
 
             if (recipients.length === 0) return;
 
-            // Description rides in the notification title, but it is gated by
-            // COMPONENT_CAN_WATCH_CONTENT — split recipients so those without
-            // the permission get a generic title (no leak over push).
-            const { canWatch, cannotWatch } = await this.splitByContentPermission(goalId, recipients);
-
-            $logger.info(`[DeadlineScheduler] Task ${taskId}: sending to content=[${canWatch.join(',')}] generic=[${cannotWatch.join(',')}]`);
-
             const tz = task[0].owner ? await this.deviceTokensRepo.getTimezoneByUserId(task[0].owner) : 'UTC';
-            const meta = { goalId, goalListId, organizationId: organizationId ?? null };
 
-            if (canWatch.length > 0) {
-                const message = NotificationMessages.deadline(description, endDate, endTime, tz);
-                await getNotificationService().notifyMany(canWatch, NotificationType.DEADLINE, message, meta, taskId);
-            }
-            if (cannotWatch.length > 0) {
-                const message = NotificationMessages.deadline(null, endDate, endTime, tz);
-                await getNotificationService().notifyMany(cannotWatch, NotificationType.DEADLINE, message, meta, taskId);
-            }
+            await this.deliver({
+                taskId,
+                goalId,
+                goalListId,
+                organizationId,
+                description,
+                recipients,
+                buildMessage: (text) => NotificationMessages.deadline(text, endDate, endTime, tz),
+            });
         });
+    }
+
+    private async registerStartWorker(): Promise<void> {
+        const boss = getJobQueue();
+        const db = Database.getInstance();
+
+        await boss.createQueue(START_JOB);
+
+        await boss.work<StartJobData>(START_JOB, async ([job]) => {
+            const { taskId, description, goalId, goalListId, organizationId, startDate, startTime } = job.data;
+
+            if (!taskId) return;
+            $logger.info(`[DeadlineScheduler] Start worker: job=${job.id} task=${taskId}`);
+
+            const task = await db.dbDrizzle
+                .select({ owner: TasksSchema.owner, startDate: TasksSchema.startDate, startTime: TasksSchema.startTime })
+                .from(TasksSchema)
+                .where(and(eq(TasksSchema.id, taskId), or(eq(TasksSchema.complete, false), isNull(TasksSchema.complete))));
+
+            if (task.length === 0) {
+                $logger.info(`[DeadlineScheduler] Task ${taskId}: not found or completed`);
+                return;
+            }
+
+            if (task[0].startDate !== startDate || task[0].startTime !== startTime) {
+                $logger.info(`[DeadlineScheduler] Task ${taskId}: stale job, start changed`);
+                return;
+            }
+
+            const recipients = await this.resolveRecipients(db, taskId, goalId, task[0].owner);
+            if (!recipients || recipients.length === 0) {
+                $logger.info(`[DeadlineScheduler] Task ${taskId}: no recipients`);
+                return;
+            }
+
+            const timezone = task[0].owner ? await this.deviceTokensRepo.getTimezoneByUserId(task[0].owner) : 'UTC';
+
+            await this.deliver({
+                taskId,
+                goalId,
+                goalListId,
+                organizationId,
+                description,
+                recipients,
+                buildMessage: (text) => NotificationMessages.start({ description: text, startDate, startTime, timezone }),
+            });
+        });
+    }
+
+    private async deliver({ taskId, goalId, goalListId, organizationId, description, recipients, buildMessage }: ScheduledDeliveryArgs): Promise<void> {
+        // Description rides in the notification title, but it is gated by
+        // COMPONENT_CAN_WATCH_CONTENT — split recipients so those without
+        // the permission get a generic title (no leak over push).
+        const { canWatch, cannotWatch } = await this.splitByContentPermission(goalId, recipients);
+
+        $logger.info(`[DeadlineScheduler] Task ${taskId}: sending to content=[${canWatch.join(',')}] generic=[${cannotWatch.join(',')}]`);
+
+        const meta = { goalId, goalListId, organizationId: organizationId ?? null };
+
+        if (canWatch.length > 0) {
+            await getNotificationService().notifyMany(canWatch, NotificationType.DEADLINE, buildMessage(description), meta, taskId);
+        }
+        if (cannotWatch.length > 0) {
+            await getNotificationService().notifyMany(cannotWatch, NotificationType.DEADLINE, buildMessage(null), meta, taskId);
+        }
     }
 
     private singletonKey(taskId: number): string {
         return `deadline-${taskId}`;
+    }
+
+    private startSingletonKey(taskId: number): string {
+        return `task-start-${taskId}`;
     }
 
     private async resolveOrganizationId(db: Database, goalId: number): Promise<number | null> {

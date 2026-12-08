@@ -11,6 +11,7 @@ import { InviteEmailDispatcher } from '../tv-modules/collaboration/InviteEmailDi
 import { FilesDispatcher } from '../tv-modules/files/FilesDispatcher';
 import { AutomationsDispatcher } from '../tv-modules/automations/AutomationsDispatcher';
 import { ImportDispatcher } from '../tv-modules/import/ImportDispatcher';
+import { CommentsDispatcher } from '../tv-modules/comments/CommentsDispatcher';
 
 const dispatchers: Dispatcher[] = [
     new NotificationDispatcher(),
@@ -24,6 +25,7 @@ const dispatchers: Dispatcher[] = [
     new FilesDispatcher(),
     new AutomationsDispatcher(),
     new ImportDispatcher(),
+    new CommentsDispatcher(),
 ];
 
 export function registerAllEventHandlers() {

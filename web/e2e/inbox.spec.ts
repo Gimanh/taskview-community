@@ -1,6 +1,7 @@
 import { test, expect, request as pwRequest, type APIRequestContext, type Page } from '@playwright/test'
 import { INBOX_COLLEAGUE, INBOX_OWNER } from './fixtures/auth'
 import { setEnglishLocale } from './test-helpers'
+import { E2E_API_URL } from './e2e-env'
 import type {
   InboxE2eAccount,
   InboxE2eCredentials,
@@ -17,7 +18,7 @@ import type {
  * that workspace, so the workspace list holds several personal workspaces and a shared Inbox
  * may be among your projects. The sidebar Inbox must still be your own one.
  */
-const API_URL = process.env.E2E_API_URL ?? 'http://localhost:1401'
+const API_URL = E2E_API_URL
 const ALL_TASKS_LIST_ID = -1401
 
 let api: APIRequestContext
@@ -95,6 +96,10 @@ async function openProjectPicker(page: Page) {
 }
 
 test.describe('Sidebar Inbox', () => {
+  // The tests share one invitation, made before them and withdrawn after: split between workers, one group
+  // would withdraw it under another
+  test.describe.configure({ mode: 'serial' })
+
   test.beforeAll(async () => {
     api = await pwRequest.newContext()
     me = await accountFor(await loginByPassword(INBOX_OWNER))

@@ -1,9 +1,12 @@
+import { ref } from 'vue'
 import { createLowlight } from 'lowlight'
 import plaintext from 'highlight.js/lib/languages/plaintext'
-import type { NoteCodeHighlightArgs, NoteCodeLanguage } from '@/editor/NoteCodeHighlighter.types'
+import type { NoteCodeDetected, NoteCodeHighlightArgs, NoteCodeLanguage } from '@/editor/NoteCodeHighlighter.types'
 
 export class NoteCodeHighlighter {
   static readonly PLAIN = 'plaintext'
+  static readonly AUTO = 'auto'
+  private static readonly DETECTED_LIMIT = 50
 
   static readonly LANGUAGES: NoteCodeLanguage[] = [
     { id: 'bash', label: 'Bash', aliases: ['sh', 'shell', 'zsh'], load: () => import('highlight.js/lib/languages/bash') },
@@ -23,6 +26,8 @@ export class NoteCodeHighlighter {
 
   private readonly lowlight = createLowlight({ plaintext })
   private readonly loading = new Map<string, Promise<void>>()
+  private readonly detected = new Map<string, NoteCodeDetected>()
+  readonly detectionReady = ref(false)
 
   find(name: string): NoteCodeLanguage | undefined {
     return NoteCodeHighlighter.LANGUAGES.find((language) => language.id === name || language.aliases.includes(name))
@@ -43,6 +48,25 @@ export class NoteCodeHighlighter {
       .finally(() => this.loading.delete(language.id))
     this.loading.set(language.id, load)
     return load
+  }
+
+  ensureAll(): Promise<void> {
+    return Promise.all(NoteCodeHighlighter.LANGUAGES.map((language) => this.ensure(language.id))).then(() => {
+      this.detectionReady.value = true
+    })
+  }
+
+  detect(value: string): NoteCodeDetected | null {
+    if (!this.detectionReady.value || !value.trim()) return null
+
+    const known = this.detected.get(value)
+    if (known) return known
+
+    const tree = this.lowlight.highlightAuto(value, { subset: NoteCodeHighlighter.LANGUAGES.map((language) => language.id) })
+    const result: NoteCodeDetected = { language: tree.data?.language ?? null, children: tree.children }
+    if (this.detected.size >= NoteCodeHighlighter.DETECTED_LIMIT) this.detected.clear()
+    this.detected.set(value, result)
+    return result
   }
 
   highlight({ language, value }: NoteCodeHighlightArgs) {

@@ -2,7 +2,7 @@ import axios, { type AxiosInstance } from 'axios';
 import http from 'http';
 import { Database } from '../../../modules/db';
 import { encrypt } from '../../../utils/crypto';
-import type { IntegrationProvider } from '../types';
+import type { IntegrationAuthType, IntegrationProvider } from '../types';
 
 export const TEST_LOGIN = 'test@mail.dest';
 export const TEST_PASSWORD = 'user1!#Q';
@@ -16,6 +16,8 @@ export type InsertIntegrationArgs = {
     refreshToken?: string | null;
     webhookSecret?: string | null;
     isActive?: boolean;
+    authType?: IntegrationAuthType;
+    installationId?: string | null;
 };
 
 export type TaskRow = { id: number; description: string; note: string | null; complete: boolean; kanban_order: number; source_url: string | null };
@@ -23,6 +25,7 @@ export type MappingRow = { id: number; task_id: number; issue_number: number; is
 export type IntegrationRow = {
     id: number; provider: string; access_token_encrypted: string | null; refresh_token_encrypted: string | null;
     repo_full_name: string | null; last_synced_at: Date | null;
+    auth_type: string; installation_id: string | null; is_active: boolean;
 };
 
 export function createApi(port: number): AxiosInstance {
@@ -58,8 +61,8 @@ export async function insertIntegration(args: InsertIntegrationArgs): Promise<nu
     const db = Database.getInstance();
     const result = await db.query<{ id: number }>(
         `INSERT INTO tasks.integrations
-            (provider, project_id, repo_full_name, repo_external_id, access_token_encrypted, refresh_token_encrypted, webhook_secret_encrypted, is_active)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            (provider, project_id, repo_full_name, repo_external_id, access_token_encrypted, refresh_token_encrypted, webhook_secret_encrypted, is_active, auth_type, installation_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          RETURNING id`,
         [
             args.provider,
@@ -70,6 +73,8 @@ export async function insertIntegration(args: InsertIntegrationArgs): Promise<nu
             args.refreshToken ? encrypt(args.refreshToken) : null,
             args.webhookSecret ? encrypt(args.webhookSecret) : null,
             args.isActive ?? true,
+            args.authType ?? 'oauth',
+            args.installationId ?? null,
         ],
     );
     return result.rows[0].id;
@@ -96,7 +101,7 @@ export async function mappingsOf(integrationId: number): Promise<MappingRow[]> {
 export async function integrationsOfGoal(goalId: number): Promise<IntegrationRow[]> {
     const db = Database.getInstance();
     const result = await db.query<IntegrationRow>(
-        'SELECT id, provider, access_token_encrypted, refresh_token_encrypted, repo_full_name, last_synced_at FROM tasks.integrations WHERE project_id = $1 ORDER BY id',
+        'SELECT id, provider, access_token_encrypted, refresh_token_encrypted, repo_full_name, last_synced_at, auth_type, installation_id, is_active FROM tasks.integrations WHERE project_id = $1 ORDER BY id',
         [goalId],
     );
     return result.rows;

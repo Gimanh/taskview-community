@@ -1,7 +1,7 @@
 import { compare, hashSync } from 'bcryptjs';
 import { randomBytes, randomInt, randomUUID } from 'crypto';
 import type { Request, Response } from 'express';
-import jwt, { type Algorithm, decode } from 'jsonwebtoken';
+import jwt, { type Algorithm } from 'jsonwebtoken';
 import { z } from 'zod';
 import { Email } from '../../core/Email';
 import { $logger } from '../../modules/logget';
@@ -340,7 +340,7 @@ export default class AuthController {
                     `taskview://login?tokens=${encodedAuthData}`
                 );
             }
-        } catch (error) {
+        } catch {
             $logger.info(`Can not parse platform data from state: ${req.query.state}`);
         }
 

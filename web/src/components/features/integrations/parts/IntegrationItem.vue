@@ -1,5 +1,8 @@
 <template>
-  <div class="flex items-center justify-between p-4 border border-default rounded-lg">
+  <UCard
+    variant="soft"
+    :ui="{ body: 'w-full flex items-center justify-between p-4 sm:p-4', root: 'rounded-2xl' }"
+  >
     <div class="flex items-center gap-3">
       <UIcon
         :name="providerIcon"
@@ -18,6 +21,18 @@
       v-if="canManage"
       class="flex items-center gap-2"
     >
+      <UTooltip
+        v-if="canSwitchToApp"
+        :text="t('integrations.switchToApp')"
+      >
+        <UButton
+          icon="i-lucide-shield-check"
+          variant="ghost"
+          size="xs"
+          data-testid="integrations-switch-to-app"
+          @click="$emit('switch', integration)"
+        />
+      </UTooltip>
       <UButton
         icon="i-lucide-refresh-cw"
         variant="ghost"
@@ -38,15 +53,16 @@
         @click="$emit('remove', integration.id)"
       />
     </div>
-  </div>
+  </UCard>
 </template>
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { storeToRefs } from 'pinia'
 import type { IntegrationItem } from 'taskview-api'
 import { useIntegrationsStore } from '@/stores/integrations.store'
-import { INTEGRATION_PROVIDERS } from '@/components/features/integrations/integrationProviders'
+import { INTEGRATION_PROVIDERS, integrationLabel } from '@/components/features/integrations/integrationProviders'
 
 const { t } = useI18n()
 const integrationsStore = useIntegrationsStore()
@@ -60,13 +76,20 @@ const props = defineProps<{
 defineEmits<{
   toggle: [item: IntegrationItem]
   remove: [id: number]
+  switch: [item: IntegrationItem]
 }>()
+
+const { githubAppEnabled } = storeToRefs(integrationsStore)
+
+const canSwitchToApp = computed(() =>
+  githubAppEnabled.value && props.integration.provider === 'github' && props.integration.authType === 'oauth',
+)
 
 const syncing = ref(false)
 
 const providerIcon = computed(() => INTEGRATION_PROVIDERS[props.integration.provider].icon)
 
-const providerLabel = computed(() => INTEGRATION_PROVIDERS[props.integration.provider].label)
+const providerLabel = computed(() => integrationLabel(props.integration))
 
 async function handleSync() {
   syncing.value = true

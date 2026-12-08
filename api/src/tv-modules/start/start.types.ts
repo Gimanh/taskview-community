@@ -41,9 +41,37 @@ export type StartTasksVisibilityArgs<T extends StartVisibleTask> = {
     access: GoalAccess;
 };
 
+export const SEARCH_TASK_LIMIT = 30;
+export const SEARCH_TASK_DECISIONS_SHOWN = 3;
+export const SEARCH_TASK_DECISION_TEXT_LENGTH = 200;
+
+export const SearchTaskArkType = type({
+    'description?': 'string',
+    'organizationId?': 'string.integer.parse',
+    'includeCompleted?': "'0' | '1'",
+});
+
+export type SearchTaskInAllProjectsArgs = {
+    description?: string;
+    organizationId?: number;
+    includeCompleted: boolean;
+};
+
 export type SearchTaskArgs = {
     description: string;
     goalsIds: number[];
+    decisionGoalIds: number[];
+    includeCompleted: boolean;
+    limit: number;
+};
+
+export type SearchTaskDecision = {
+    commentId: number;
+    text: string;
+};
+
+export type SearchTaskDecisionRow = SearchTaskDecision & {
+    taskId: number;
 };
 
 export type SearchTaskResult = TasksSchemaTypeForSelect & {
@@ -51,6 +79,14 @@ export type SearchTaskResult = TasksSchemaTypeForSelect & {
     assignedUsers: number[];
     historyId: number | null;
     subtasks: SearchTaskResult[];
+    decisions: SearchTaskDecision[];
+    decisionsTotal: number;
+};
+
+export type AttachSearchDecisionsArgs = {
+    tasks: SearchTaskResult[];
+    decisionGoalIds: number[];
+    description: string;
 };
 
 export type FetchAllListsResult = {

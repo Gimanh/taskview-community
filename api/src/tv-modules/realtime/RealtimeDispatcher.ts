@@ -28,6 +28,8 @@ export class RealtimeDispatcher implements Dispatcher {
         eventBus.on('task.assigneesChanged', (data) => this.onTaskRelationsChanged(data.taskId));
         eventBus.on('task.tagsChanged', (data) => this.onTaskRelationsChanged(data.taskId));
 
+        eventBus.on('integration.tasksSynced', (data) => this.publishTasksChanged(data));
+
         eventBus.on('tag.created', (data) => this.publishTagsChanged({ goalId: data.goalId }));
         eventBus.on('tag.updated', (data) => this.publishTagsChanged({ goalId: data.goalId }));
         eventBus.on('tag.deleted', (data) => this.publishTagsChanged({ goalId: data.goalId }));

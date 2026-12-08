@@ -175,6 +175,7 @@ import { useTasksStore } from '@/stores/tasks.store'
 import { useColor } from '@/composables/useColotMode'
 import { useGoalPermissions } from '@/composables/useGoalPermissions'
 import { useWeekStart } from '@/composables/useWeekStart'
+import { toApiDateTime } from '@/helpers/taskDeadlineApi'
 
 const weekStart = useWeekStart()
 
@@ -379,24 +380,11 @@ function formatTimeForDisplay(time: Time): string {
   return `${String(time.hour).padStart(2, '0')}:${String(time.minute).padStart(2, '0')}`
 }
 
-// Convert local date+time to UTC for API, returns { date, time } strings
-// When time is null, date is sent as-is (calendar date, no timezone shift)
-function toApiDateTime(date: CalendarDate, time?: Time): { date: string; time: string | null } {
-  if (!time) return { date: date.toString(), time: null }
-  const local = new Date(date.year, date.month - 1, date.day, time.hour, time.minute, 0)
-  const y = local.getUTCFullYear()
-  const m = String(local.getUTCMonth() + 1).padStart(2, '0')
-  const d = String(local.getUTCDate()).padStart(2, '0')
-  const h = String(local.getUTCHours()).padStart(2, '0')
-  const min = String(local.getUTCMinutes()).padStart(2, '0')
-  return { date: `${y}-${m}-${d}`, time: `${h}:${min}:00` }
-}
-
 // Save functions
 async function saveStartDateTime() {
   if (!startDateModel.value) return
   loadingStart.value = true
-  const { date, time } = toApiDateTime(startDateModel.value, startTimeModel.value)
+  const { date, time } = toApiDateTime({ date: startDateModel.value, time: startTimeModel.value })
   await tasksStore.saveDateForTask({ id: props.task.id, startDate: date, startTime: time })
   loadingStart.value = false
 }
@@ -404,7 +392,7 @@ async function saveStartDateTime() {
 async function saveEndDateTime() {
   if (!endDateModel.value) return
   loadingEnd.value = true
-  const { date, time } = toApiDateTime(endDateModel.value, endTimeModel.value)
+  const { date, time } = toApiDateTime({ date: endDateModel.value, time: endTimeModel.value })
   await tasksStore.saveDateForTask({ id: props.task.id, endDate: date, endTime: time })
   loadingEnd.value = false
 }

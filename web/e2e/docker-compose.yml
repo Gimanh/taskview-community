@@ -1,56 +1,108 @@
-# E2E test stack: PostgreSQL + migration + API
-# Run from repo root: bash build-dockers.sh (builds images first)
-# Then: docker compose -f se/web-nuxt-ui/e2e/docker-compose.yml up -d
+# The CE stack for the web e2e suite, built from the current source by docker-setup.sh.
+# It shares nothing with a local dev setup: its own images, no database port on the host,
+# the API on 21401 and the web app on 28888.
 #
-# API is exposed on 1401 so web-nuxt-ui (useTaskViewMainUrl) can connect.
+# "api" + "web" serve the whole suite with limits high enough for many workers signing in as
+# one user. "api-limited" + "web-limited" are the same application on the same database and the
+# same Redis with low limits, for rate-limit-live.spec.ts.
+
+name: taskview-ce-e2e
+
+x-api: &api
+  image: taskview-ce-e2e/api:local
+  restart: "no"
+  depends_on:
+    db:
+      condition: service_healthy
+    migration:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+  env_file:
+    - ./.env.taskview
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  healthcheck:
+    test: ["CMD-SHELL", "curl -so /dev/null http://localhost:1401/ || exit 1"]
+    interval: 2s
+    timeout: 2s
+    retries: 30
+
+x-api-env: &api-env
+  REDIS_URL: redis://redis:6379
+  RATE_LIMIT_MODE: enforce
+  SSO_TRUSTED_DOMAINS: sso-e2e.test,auto.sso-e2e.test
+  SSO_ALLOW_PRIVATE_URLS: "true"
 
 services:
   db:
     image: postgres:17
-    restart: unless-stopped
+    restart: "no"
+    command: postgres -c max_connections=300
     env_file:
-      - ../../dockers-check/.env.postgresql
-    volumes:
-      - ./e2e_pgdata:/var/lib/postgresql/data
-    ports:
-      - "5433:5432"
+      - ./.env.postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U tvdbuser -d taskviewdb"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
+  redis:
+    image: redis:8.12.0-alpine
+    restart: "no"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
 
   migration:
-    image: gimanhead/taskview-se-db-migration:latest
+    image: taskview-ce-e2e/migration:local
     restart: "no"
     depends_on:
       db:
         condition: service_healthy
     env_file:
-      - ../../dockers-check/.env.taskview
-    environment:
-      # E2E only: the first account keeps the password the fixtures sign in with
-      INITIAL_USER_PASSWORD: "user1!#Q"
+      - ./.env.taskview
 
   api:
-    image: gimanhead/taskview-se-api-server:latest
-    restart: "no"
+    <<: *api
     ports:
-      - "1401:1401"
-    depends_on:
-      db:
-        condition: service_healthy
-      migration:
-        condition: service_completed_successfully
-    env_file:
-      - ../../dockers-check/.env.taskview
+      - "21401:1401"
     environment:
-      SSO_TRUSTED_DOMAINS: sso-e2e.test,auto.sso-e2e.test
-    volumes:
-      - ./e2e_logs:/usr/src/app/logs
-      - ./e2e_updates:/usr/src/app/updates
+      <<: *api-env
+      RATE_LIMIT_KEY_PREFIX: "tv:rl:e2e"
+      RATE_LIMIT_USER_PER_MINUTE: "100000"
+      RATE_LIMIT_TOKEN_PER_MINUTE: "100000"
+      RATE_LIMIT_ANONYMOUS_PER_MINUTE: "100000"
+      RATE_LIMIT_IP_PER_MINUTE: "1000000"
 
-volumes:
-  e2e_pgdata:
-  e2e_logs:
-  e2e_updates:
+  api-limited:
+    <<: *api
+    ports:
+      - "21402:1401"
+    environment:
+      <<: *api-env
+      RATE_LIMIT_KEY_PREFIX: "tv:rl:e2e-limited"
+      # rate-limit-live.spec.ts names a new client address on every run, so a run does not meet the counters of the one before
+      TRUST_PROXY: "true"
+      RATE_LIMIT_USER_PER_MINUTE: "60"
+      RATE_LIMIT_TOKEN_PER_MINUTE: "20"
+      RATE_LIMIT_ANONYMOUS_PER_MINUTE: "30"
+      RATE_LIMIT_IP_PER_MINUTE: "100000"
+
+  web:
+    image: taskview-ce-e2e/web:local
+    restart: "no"
+    environment:
+      TASKVIEW_API_URL: "http://localhost:21401"
+    ports:
+      - "28888:80"
+
+  web-limited:
+    image: taskview-ce-e2e/web:local
+    restart: "no"
+    environment:
+      TASKVIEW_API_URL: "http://localhost:21402"
+    ports:
+      - "28889:80"

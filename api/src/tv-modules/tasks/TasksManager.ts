@@ -284,12 +284,12 @@ export class TasksManager {
         });
         if (foreign) return { ok: false, reason: 'foreign_reference' };
 
-        if (data.statusId !== undefined && currentTask.statusId !== data.statusId) {
-            data.kanbanOrder = await this.repository.getNextKanbanOrder(currentTask.goalId);
-        }
-
-        const task = await this.repository.updateTask(data);
+        const changesColumn = data.statusId !== undefined && currentTask.statusId !== data.statusId;
+        const task = changesColumn
+            ? await this.repository.updateTaskAtTop({ data, goalId: currentTask.goalId })
+            : await this.repository.updateTask(data);
         if (!task) return { ok: false, reason: 'not_found' };
+        if (changesColumn) data.kanbanOrder = task.kanbanOrder ?? undefined;
 
         let syncFailed = false;
         if (data.complete !== undefined) {
@@ -384,7 +384,7 @@ export class TasksManager {
 
         const taskPermissions = await this.user.permissionsFetcher.getCheckerForGoal(tasks[0].goalId);
 
-        const [tags, assignees, filesCount] = await Promise.all([
+        const [tags, assignees, filesCount, subtasks] = await Promise.all([
             taskPermissions.hasPermissions(GoalPermissions.TASKS_CAN_WATCH_TAGS)
                 ? this.repository.fetchTagsForTasks(ids)
                 : Promise.resolve([]),
@@ -394,6 +394,9 @@ export class TasksManager {
             taskPermissions.hasPermissions(GoalPermissions.FILE_CAN_VIEW)
                 ? new FilesRepository().countForTasks(ids)
                 : Promise.resolve(new Map<number, number>()),
+            taskPermissions.hasPermissions(GoalPermissions.TASKS_CAN_WATCH_SUBTASKS)
+                ? this.repository.fetchSubtasksForTasks(ids)
+                : Promise.resolve(new Map<number, TasksSchemaTypeForSelect[]>()),
         ]);
 
         tags.forEach((item) => {
@@ -418,12 +421,7 @@ export class TasksManager {
                 historyId: null,
                 filesCount: filesCount.get(t.id) ?? 0,
                 //subtasks should be without subtasks, tags and assignees
-                subtasks: await this.extendTasksWithTagsAndAssignees(
-                    taskPermissions.hasPermissions(GoalPermissions.TASKS_CAN_WATCH_SUBTASKS)
-                        ? await this.repository.fetchSubtasks(t.id)
-                        : await Promise.resolve([]),
-                    true
-                ),
+                subtasks: await this.extendTasksWithTagsAndAssignees(subtasks.get(t.id) ?? [], true),
             }))
         );
     }
@@ -439,14 +437,8 @@ export class TasksManager {
         });
         if (foreign) return { ok: false, reason: 'foreign_reference' };
 
-        const newData = { ...data };
-
-        if (data.kanbanOrder === null || data.kanbanOrder === undefined) {
-            newData.kanbanOrder = await this.repository.getNextKanbanOrder(data.goalId, data.statusId ?? null);
-        }
-
         const task = await this.repository.addTaskNew({
-            data: newData,
+            data,
             creatorId: this.user.getUserData()?.id as number,
         });
         const result = await this.extendTasksWithTagsAndAssignees(task, true);

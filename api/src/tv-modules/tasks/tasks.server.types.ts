@@ -1,6 +1,7 @@
 import { type } from 'arktype';
 import type { TaskItemInDb } from '../../types/tasks.types';
 import type { TasksSchemaTypeForSelect } from 'taskview-db-schemas';
+import type { Database } from '../../modules/db';
 import { GoalPermissions } from '../../types/auth.types';
 import type { GoalPermissionsChecker } from '../../core/GoalPermissionsChecker';
 
@@ -52,6 +53,8 @@ export const TaskArkTypeFetchTasksNewFilters = type({
     'statuses?': 'number.integer[]',
     // Any of these priorities; 0 stands for tasks without a priority
     'priorities?': '(0 | 1 | 2 | 3)[]',
+    // Any of these lists of the project; 0 stands for tasks outside every list
+    'lists?': 'number.integer[]',
 });
 
 // A calendar day, as task dates are stored. The round trip rejects days that don't exist (2026-02-30),
@@ -179,6 +182,18 @@ export const TASK_CREATABLE_COLUMNS = [
     'nodeGraphPosition',
     'estimateValue',
 ] as const satisfies ReadonlyArray<keyof TaskArgAdd>;
+
+export type TaskTransaction = Parameters<Parameters<Database['dbDrizzle']['transaction']>[0]>[0];
+
+export type TaskTopPlaceArgs = {
+    tx: TaskTransaction;
+    goalId: number;
+};
+
+export type TaskUpdateAtTopArgs = {
+    data: TaskArgUpdate;
+    goalId: number;
+};
 
 export type TaskInsertArgs = {
     data: TaskArgAdd;

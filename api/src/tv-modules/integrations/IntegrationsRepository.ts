@@ -1,8 +1,22 @@
-import { and, eq, ne, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, isNotNull, isNull, sql } from 'drizzle-orm';
 import { GoalsSchema, IntegrationsSchema, IntegrationTaskMapSchema, OrganizationsSchema, TasksSchema, UsersSchema, type IntegrationsSchemaTypeForSelect, type IntegrationTaskMapSchemaTypeForSelect } from 'taskview-db-schemas';
 import { Database } from '../../modules/db';
 import { callWithCatch } from '../../utils/helpers';
-import type { IntegrationProvider, IntegrationPublic, IntegrationsArgAdd, IntegrationsArgDelete, IntegrationsArgSelectRepo, IntegrationsArgToggle } from './types';
+import type {
+    GitHubAppInstallationRepoArgs,
+    GitHubAppInstallationReposArgs,
+    IntegrationPublic,
+    IntegrationsArgAdd,
+    IntegrationsArgDelete,
+    IntegrationsArgSelectRepo,
+    IntegrationsArgToggle,
+    IntegrationsConnectGitHubAppRepoArgs,
+    IntegrationsCreateWithTokenArgs,
+    IntegrationsLinkTaskArgs,
+    IntegrationsUnlinkedTask,
+    IntegrationsUnlinkedTasksArgs,
+    IntegrationsSwitchToGitHubAppArgs,
+} from './types';
 import { TasksRepository } from '../tasks/TasksRepository';
 
 export class IntegrationsRepository {
@@ -11,6 +25,7 @@ export class IntegrationsRepository {
     private readonly publicColumns = {
         id: IntegrationsSchema.id,
         provider: IntegrationsSchema.provider,
+        authType: IntegrationsSchema.authType,
         repoFullName: IntegrationsSchema.repoFullName,
         repoExternalId: IntegrationsSchema.repoExternalId,
         projectId: IntegrationsSchema.projectId,
@@ -72,18 +87,14 @@ export class IntegrationsRepository {
         return result[0];
     }
 
-    async createWithToken(
-        provider: IntegrationProvider,
-        projectId: number,
-        accessTokenEncrypted: string,
-        refreshTokenEncrypted?: string | null,
-    ): Promise<IntegrationsSchemaTypeForSelect | false> {
+    async createWithToken(args: IntegrationsCreateWithTokenArgs): Promise<IntegrationsSchemaTypeForSelect | false> {
         const result = await callWithCatch(() =>
             this.db.dbDrizzle.insert(IntegrationsSchema).values({
-                provider,
-                projectId,
-                accessTokenEncrypted,
-                refreshTokenEncrypted: refreshTokenEncrypted ?? null,
+                provider: args.provider,
+                authType: args.authType,
+                projectId: args.projectId,
+                accessTokenEncrypted: args.accessTokenEncrypted,
+                refreshTokenEncrypted: args.refreshTokenEncrypted,
             }).returning()
         );
         if (!result) return false;
@@ -113,11 +124,127 @@ export class IntegrationsRepository {
                     repoExternalId: data.repoExternalId,
                     updatedAt: new Date(),
                 })
-                .where(eq(IntegrationsSchema.id, data.integrationId))
+                .where(
+                    and(
+                        eq(IntegrationsSchema.id, data.integrationId),
+                        eq(IntegrationsSchema.authType, 'oauth'),
+                        isNull(IntegrationsSchema.repoFullName),
+                    )
+                )
                 .returning(this.publicColumns)
         );
-        if (!result) return false;
+        if (!result || result.length === 0) return false;
         return result[0];
+    }
+
+    async connectGitHubAppRepo(args: IntegrationsConnectGitHubAppRepoArgs): Promise<IntegrationPublic | false> {
+        const result = await callWithCatch(() =>
+            this.db.dbDrizzle.update(IntegrationsSchema)
+                .set({
+                    repoFullName: args.repoFullName,
+                    repoExternalId: args.repoExternalId,
+                    installationId: args.installationId,
+                    accessTokenEncrypted: null,
+                    refreshTokenEncrypted: null,
+                    updatedAt: new Date(),
+                })
+                .where(
+                    and(
+                        eq(IntegrationsSchema.id, args.integrationId),
+                        eq(IntegrationsSchema.authType, 'github_app'),
+                        isNull(IntegrationsSchema.installationId),
+                    )
+                )
+                .returning(this.publicColumns)
+        );
+        if (!result || result.length === 0) return false;
+        return result[0];
+    }
+
+    async switchToGitHubApp(args: IntegrationsSwitchToGitHubAppArgs): Promise<boolean> {
+        const result = await callWithCatch(() =>
+            this.db.dbDrizzle.update(IntegrationsSchema)
+                .set({
+                    authType: 'github_app',
+                    installationId: args.installationId,
+                    repoFullName: args.repoFullName,
+                    repoExternalId: args.repoExternalId,
+                    accessTokenEncrypted: null,
+                    refreshTokenEncrypted: null,
+                    webhookId: null,
+                    webhookSecretEncrypted: null,
+                    updatedAt: new Date(),
+                })
+                .where(
+                    and(
+                        eq(IntegrationsSchema.id, args.integrationId),
+                        eq(IntegrationsSchema.provider, 'github'),
+                        eq(IntegrationsSchema.authType, 'oauth'),
+                    )
+                )
+                .returning({ id: IntegrationsSchema.id })
+        );
+        return !!result && result.length > 0;
+    }
+
+    async fetchOtherGitHubOAuthTokens(excludeIntegrationId: number): Promise<string[]> {
+        const result = await callWithCatch(() =>
+            this.db.dbDrizzle.select({ token: IntegrationsSchema.accessTokenEncrypted }).from(IntegrationsSchema)
+                .where(
+                    and(
+                        eq(IntegrationsSchema.provider, 'github'),
+                        eq(IntegrationsSchema.authType, 'oauth'),
+                        ne(IntegrationsSchema.id, excludeIntegrationId),
+                        isNotNull(IntegrationsSchema.accessTokenEncrypted),
+                    )
+                )
+        );
+        return (result ?? []).map((row) => row.token as string);
+    }
+
+    async fetchActiveGitHubAppByRepo(args: GitHubAppInstallationRepoArgs): Promise<IntegrationsSchemaTypeForSelect[]> {
+        const result = await callWithCatch(() =>
+            this.db.dbDrizzle.select().from(IntegrationsSchema)
+                .where(
+                    and(
+                        eq(IntegrationsSchema.authType, 'github_app'),
+                        eq(IntegrationsSchema.installationId, args.installationId),
+                        eq(IntegrationsSchema.repoExternalId, args.repoExternalId),
+                        eq(IntegrationsSchema.isActive, true),
+                    )
+                )
+        );
+        return result || [];
+    }
+
+    async deactivateByInstallation(installationId: string): Promise<boolean> {
+        const result = await callWithCatch(() =>
+            this.db.dbDrizzle.update(IntegrationsSchema)
+                .set({ isActive: false, updatedAt: new Date() })
+                .where(
+                    and(
+                        eq(IntegrationsSchema.authType, 'github_app'),
+                        eq(IntegrationsSchema.installationId, installationId),
+                    )
+                )
+        );
+        return !!result;
+    }
+
+    async deactivateByInstallationRepos(args: GitHubAppInstallationReposArgs): Promise<boolean> {
+        if (args.repoExternalIds.length === 0) return true;
+        const result = await callWithCatch(() =>
+            this.db.dbDrizzle.update(IntegrationsSchema)
+                .set({ isActive: false, updatedAt: new Date() })
+                .where(
+                    and(
+                        eq(IntegrationsSchema.authType, 'github_app'),
+                        eq(IntegrationsSchema.installationId, args.installationId),
+                        inArray(IntegrationsSchema.repoExternalId, args.repoExternalIds),
+                    )
+                )
+        );
+        return !!result;
     }
 
     async createTaskAndMapping(
@@ -131,10 +258,10 @@ export class IntegrationsRepository {
         sourceUrl?: string | null,
     ): Promise<IntegrationTaskMapSchemaTypeForSelect | false> {
         const tasksRepo = new TasksRepository();
-        const kanbanOrder = await tasksRepo.getNextKanbanOrder(goalId);
 
-        const result = await callWithCatch(async () => {
-            const [task] = await this.db.dbDrizzle.insert(TasksSchema).values({
+        const result = await callWithCatch(() => this.db.dbDrizzle.transaction(async (tx) => {
+            const kanbanOrder = await tasksRepo.takeTopPlace({ tx, goalId });
+            const [task] = await tx.insert(TasksSchema).values({
                 goalId,
                 description,
                 complete: complete ?? false,
@@ -142,16 +269,54 @@ export class IntegrationsRepository {
                 kanbanOrder,
                 sourceUrl: sourceUrl || null,
             }).returning();
-            const [mapping] = await this.db.dbDrizzle.insert(IntegrationTaskMapSchema).values({
+            const [mapping] = await tx.insert(IntegrationTaskMapSchema).values({
                 integrationId,
                 taskId: task.id,
                 issueNumber,
                 issueState,
             }).returning();
             return mapping;
-        });
+        }));
         if (!result) return false;
         return result;
+    }
+
+    async fetchUnlinkedTasksBySourceUrls(args: IntegrationsUnlinkedTasksArgs): Promise<IntegrationsUnlinkedTask[]> {
+        const found: IntegrationsUnlinkedTask[] = [];
+        const CHUNK_SIZE = 500;
+
+        for (let i = 0; i < args.sourceUrls.length; i += CHUNK_SIZE) {
+            const chunk = args.sourceUrls.slice(i, i + CHUNK_SIZE);
+            const rows = await callWithCatch(() =>
+                this.db.dbDrizzle
+                    .select({ id: TasksSchema.id, sourceUrl: TasksSchema.sourceUrl })
+                    .from(TasksSchema)
+                    .leftJoin(IntegrationTaskMapSchema, eq(IntegrationTaskMapSchema.taskId, TasksSchema.id))
+                    .where(
+                        and(
+                            eq(TasksSchema.goalId, args.goalId),
+                            inArray(TasksSchema.sourceUrl, chunk),
+                            isNull(IntegrationTaskMapSchema.id),
+                        )
+                    )
+                    .orderBy(TasksSchema.id)
+            );
+            if (rows) found.push(...rows);
+        }
+
+        return found;
+    }
+
+    async linkTaskToIssue(args: IntegrationsLinkTaskArgs): Promise<boolean> {
+        const result = await callWithCatch(() =>
+            this.db.dbDrizzle.insert(IntegrationTaskMapSchema).values({
+                integrationId: args.integrationId,
+                taskId: args.taskId,
+                issueNumber: args.issueNumber,
+                issueState: args.issueState,
+            }).onConflictDoNothing().returning({ id: IntegrationTaskMapSchema.id })
+        );
+        return !!result && result.length > 0;
     }
 
     async fetchMappingsByIntegrationId(integrationId: number): Promise<IntegrationTaskMapSchemaTypeForSelect[]> {
@@ -221,6 +386,18 @@ export class IntegrationsRepository {
         return result[0];
     }
 
+    /** Which of the given tasks are linked to an issue of an integration, in one query. */
+    async fetchMappedTaskIds(taskIds: number[]): Promise<number[]> {
+        if (taskIds.length === 0) return [];
+        const rows = await callWithCatch(() =>
+            this.db.dbDrizzle
+                .select({ taskId: IntegrationTaskMapSchema.taskId })
+                .from(IntegrationTaskMapSchema)
+                .where(inArray(IntegrationTaskMapSchema.taskId, taskIds))
+        );
+        return (rows ?? []).map((row) => row.taskId);
+    }
+
     async fetchMappingByTaskId(taskId: number): Promise<(IntegrationTaskMapSchemaTypeForSelect & { integration: IntegrationsSchemaTypeForSelect }) | undefined> {
         const result = await callWithCatch(() =>
             this.db.dbDrizzle
@@ -287,7 +464,7 @@ export class IntegrationsRepository {
     }
 
     async createTasksAndMappingsBatch(
-        items: Array<{ goalId: number; description: string; integrationId: number; issueNumber: number; issueState: string; note: string | null; complete: boolean; kanbanOrder: number; sourceUrl: string | null }>,
+        items: Array<{ goalId: number; description: string; integrationId: number; issueNumber: number; issueState: string; note: string | null; complete: boolean; sourceUrl: string | null }>,
     ): Promise<number> {
         if (items.length === 0) return 0;
         let created = 0;
@@ -295,19 +472,20 @@ export class IntegrationsRepository {
 
         for (let i = 0; i < items.length; i += BATCH_SIZE) {
             const batch = items.slice(i, i + BATCH_SIZE);
-            const result = await callWithCatch(async () => {
-                const tasks = await this.db.dbDrizzle.insert(TasksSchema).values(
-                    batch.map((item) => ({
+            const result = await callWithCatch(() => this.db.dbDrizzle.transaction(async (tx) => {
+                const top = await new TasksRepository().takeTopPlace({ tx, goalId: batch[0].goalId });
+                const tasks = await tx.insert(TasksSchema).values(
+                    batch.map((item, index) => ({
                         goalId: item.goalId,
                         description: item.description,
                         complete: item.complete,
                         note: item.note,
-                        kanbanOrder: item.kanbanOrder,
+                        kanbanOrder: top - index * TasksRepository.KANBAN_ORDER_GAP,
                         sourceUrl: item.sourceUrl,
                     })),
                 ).returning({ id: TasksSchema.id });
 
-                await this.db.dbDrizzle.insert(IntegrationTaskMapSchema).values(
+                await tx.insert(IntegrationTaskMapSchema).values(
                     tasks.map((task, idx) => ({
                         integrationId: batch[idx].integrationId,
                         taskId: task.id,
@@ -317,7 +495,7 @@ export class IntegrationsRepository {
                 );
 
                 return tasks.length;
-            });
+            }));
             if (result) created += result;
         }
 

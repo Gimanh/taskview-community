@@ -36,6 +36,11 @@ services:
       # The test suite runs against a closed instance (see registration-flag.test.ts);
       # no other test creates accounts through public registration paths.
       ALLOW_PUBLIC_REGISTRATION: "false"
+      # The suite sends thousands of requests as a few accounts from one address
+      RATE_LIMIT_MODE: "off"
+      # Attachments are kept inside the container; the MCP files test uploads through this API
+      FILE_STORAGE_PROVIDER: "local"
+      FILE_STORAGE_LOCAL_DIR: "/usr/src/app/data/files"
       # Self-service deletion is off by default; account-deletion.test.ts covers the
       # enabled flow, the API unit tests cover the default
       ALLOW_ACCOUNT_DELETION: "true"

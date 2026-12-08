@@ -38,6 +38,8 @@ import {
     TaskArkTypeUpdate,
     TasksArkTypeToggleTaskUsers,
 } from './tasks.server.types';
+import { TaskBulkRunner } from './TaskBulkRunner';
+import { TaskBulkArkType } from './task-bulk.types';
 // import { TasksSchemaArkTypeInsert } from "taskview-db-schemas";
 
 
@@ -422,6 +424,16 @@ export class TasksController {
         }
 
         return res.tvJson(result.tasks[0] ?? null);
+    };
+
+    bulk = async (req: Request, res: Response) => {
+        const args = TaskBulkArkType(req.body);
+
+        if (args instanceof type.errors) {
+            return res.status(400).send(args.summary);
+        }
+
+        return res.tvJson(await new TaskBulkRunner(req.appUser).run(args));
     };
 
     deleteTaskNew = async (req: Request, res: Response) => {

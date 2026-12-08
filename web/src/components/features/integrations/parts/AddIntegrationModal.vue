@@ -19,8 +19,26 @@
             size="lg"
             variant="outline"
             class="flex-1 justify-center"
-            @click="startOAuth(provider)"
+            @click="startOAuth({ provider })"
           />
+        </div>
+        <div
+          v-if="githubAppEnabled"
+          class="flex flex-col gap-2"
+        >
+          <USeparator />
+          <UButton
+            :label="GITHUB_APP_LABEL"
+            :icon="INTEGRATION_PROVIDERS.github.icon"
+            size="lg"
+            variant="outline"
+            class="justify-center"
+            data-testid="integrations-add-github-app"
+            @click="startOAuth({ provider: 'github', authType: 'github_app' })"
+          />
+          <p class="text-xs text-muted">
+            {{ t('integrations.githubAppHint') }}
+          </p>
         </div>
       </div>
     </template>
@@ -28,11 +46,13 @@
 </template>
 
 <script setup lang="ts">
+import { watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useTaskViewMainUrl } from '@/composables/useTaskViewMainUrl'
-import $api from '@/helpers/axios'
-import { INTEGRATION_PROVIDERS } from '@/components/features/integrations/integrationProviders'
-import type { IntegrationProvider } from 'taskview-api'
+import { storeToRefs } from 'pinia'
+import { useIntegrationsStore } from '@/stores/integrations.store'
+import { startIntegrationOAuth } from '@/composables/useIntegrationOAuth'
+import type { IntegrationOAuthStartArgs } from '@/composables/useIntegrationOAuth.types'
+import { GITHUB_APP_LABEL, INTEGRATION_PROVIDERS } from '@/components/features/integrations/integrationProviders'
 
 const props = defineProps<{
   projectId: number
@@ -40,11 +60,14 @@ const props = defineProps<{
 
 const isOpen = defineModel<boolean>('open', { default: false })
 const { t } = useI18n()
+const integrationsStore = useIntegrationsStore()
+const { githubAppEnabled } = storeToRefs(integrationsStore)
 
-function startOAuth(provider: IntegrationProvider) {
-  const baseUrl = useTaskViewMainUrl()
-  const token = $api.defaults.headers.common['Authorization']?.toString().replace('Bearer ', '') || ''
-  const url = `${baseUrl}/module/integrations/oauth/${provider}?projectId=${props.projectId}&token=${encodeURIComponent(token)}`
-  window.location.href = url
+watch(isOpen, (open) => {
+  if (open) integrationsStore.fetchConfig()
+}, { immediate: true })
+
+function startOAuth(args: Omit<IntegrationOAuthStartArgs, 'projectId'>) {
+  startIntegrationOAuth({ ...args, projectId: props.projectId })
 }
 </script>

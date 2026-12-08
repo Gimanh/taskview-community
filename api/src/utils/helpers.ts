@@ -108,3 +108,7 @@ export const chunk = <T>(array: T[], size: number): T[][] => {
 
     return result;
 }
+
+export function escapeLike(value: string): string {
+    return value.replace(/[\\%_]/g, (match) => `\\${match}`);
+}

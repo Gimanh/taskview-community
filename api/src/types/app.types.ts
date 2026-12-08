@@ -40,6 +40,13 @@ export const AppEnvSchema = z.object({
     // Allow outgoing webhooks to target loopback/private/link-local addresses (default off, see SSRF)
     WEBHOOKS_ALLOW_PRIVATE_URLS: z.string().optional(),
 
+    // Longest comment, in characters of text without markup (default 5000)
+    COMMENTS_MAX_BODY_LENGTH: z.string().optional(),
+    // Files one comment may carry (default 5, 0 turns attachments off)
+    COMMENTS_MAX_FILES: z.string().optional(),
+    // Comments one user may post per minute (default 20, 0 turns the limit off)
+    COMMENTS_RATE_LIMIT_PER_MINUTE: z.string().optional(),
+
     // Allow imports (Jira Data Center) to reach loopback/private/link-local addresses (default off, see SSRF)
     IMPORT_ALLOW_PRIVATE_URLS: z.string().optional(),
 

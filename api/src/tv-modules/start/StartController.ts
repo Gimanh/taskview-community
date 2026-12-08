@@ -1,7 +1,7 @@
 import { type } from 'arktype';
 import type { Request, Response } from 'express';
 import { StartDashboardTaskPicker } from './StartDashboardTaskPicker';
-import { FetchCalendarTasksArkType, FetchDashboardArkType, FetchDashboardTasksArkType } from './start.types';
+import { FetchCalendarTasksArkType, FetchDashboardArkType, FetchDashboardTasksArkType, SearchTaskArkType } from './start.types';
 
 export class StartController {
     fetchAllLists = async (req: Request, res: Response) => {
@@ -69,9 +69,16 @@ export class StartController {
     };
 
     searchTaskInAllProjects = async (req: Request, res: Response) => {
-        const organizationId = req.query.organizationId ? Number(req.query.organizationId) : undefined;
+        const query = SearchTaskArkType(req.query);
+        if (query instanceof type.errors) {
+            return res.status(400).tvJson({ message: query.summary });
+        }
         return res.tvJson(
-            await req.appUser.startManager.searchTaskInAllProjects(req?.query?.description as string, organizationId)
+            await req.appUser.startManager.searchTaskInAllProjects({
+                description: query.description,
+                organizationId: query.organizationId,
+                includeCompleted: query.includeCompleted === '1',
+            })
         );
     };
 }

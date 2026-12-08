@@ -71,7 +71,22 @@ export const ICON_USERS = { icon: 'i-lucide-users', color: '#BE8CFF' }
 export const DIALOG_WIDTH = 600
 export const DIALOG_DESKTOP_HEIGHT = '50%'
 
-export type BaseScreenSearchResponse = TaskItem[];
+export type BaseScreenSearchDecision = {
+  commentId: number
+  text: string
+}
+
+export type BaseScreenSearchTask = TaskItem & {
+  decisions: BaseScreenSearchDecision[]
+  decisionsTotal: number
+}
+
+export type BaseScreenSearchResponse = BaseScreenSearchTask[];
+
+export type BaseScreenSearchArgs = {
+  description: string
+  includeCompleted: boolean
+}
 
 // Dashboard list a not-completed task belongs to, by its deadline (same rule as the server's /start lists)
 export type BaseScreenTaskBucket = 'tasks' | 'tasksToday' | 'tasksUpcoming';

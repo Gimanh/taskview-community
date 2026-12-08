@@ -98,6 +98,53 @@ describe('Integrations issue sync', () => {
         });
     });
 
+    describe('connecting a repository again', () => {
+        const repo = 'sync-it/reconnect';
+        const gh = (number: number, state: 'open' | 'closed', title = `RC ${number}`) =>
+            ({ number, title, body: `body ${number}`, state, html_url: '' });
+        const ofRepo = async () => (await tasksOfGoal(goalId)).filter((t) => t.source_url?.includes(`/${repo}/issues/`));
+        let firstId = 0;
+        let taskIds: number[] = [];
+
+        it('imports the issues the first time', async () => {
+            firstId = await insertIntegration({ provider: 'github', projectId: goalId, repoFullName: repo, accessToken: 'gh-token' });
+            nock('https://api.github.com').get(`/repos/${repo}/issues`).query(true).reply(200, [gh(2, 'open'), gh(1, 'open')]);
+
+            expect((await sync(firstId)).data.response).toEqual({ synced: 2 });
+            taskIds = (await ofRepo()).map((t) => t.id);
+            expect(taskIds).toHaveLength(2);
+        });
+
+        it('re-links the same tasks after the integration was removed and added again', async () => {
+            const removed = await api.delete('/module/integrations', { headers: { Authorization: `Bearer ${jwt}` }, data: { id: firstId } });
+            expect(removed.data.response).toBe(true);
+            expect(await ofRepo()).toHaveLength(2);
+
+            const secondId = await insertIntegration({ provider: 'github', projectId: goalId, repoFullName: repo, accessToken: 'gh-token' });
+            nock('https://api.github.com').get(`/repos/${repo}/issues`).query((q) => q.since === undefined)
+                .reply(200, [gh(3, 'open'), gh(2, 'closed', 'RC 2 renamed'), gh(1, 'open')]);
+
+            expect((await sync(secondId)).data.response).toEqual({ synced: 1 });
+
+            const tasks = await ofRepo();
+            expect(tasks).toHaveLength(3);
+            expect(tasks.slice(0, 2).map((t) => t.id)).toEqual(taskIds);
+            expect(tasks[1]).toMatchObject({ description: 'RC 2 renamed', complete: true });
+            expect((await mappingsOf(secondId)).map((m) => [m.issue_number, m.issue_state, taskIds.includes(m.task_id)]))
+                .toEqual([[1, 'open', true], [2, 'closed', true], [3, 'open', false]]);
+        });
+
+        it('leaves a task alone while another integration still owns it', async () => {
+            const thirdId = await insertIntegration({ provider: 'github', projectId: goalId, repoFullName: repo, accessToken: 'gh-token' });
+            nock('https://api.github.com').get(`/repos/${repo}/issues`).query(true).reply(200, [gh(1, 'open')]);
+
+            expect((await sync(thirdId)).data.response).toEqual({ synced: 1 });
+
+            const mapped = (await mappingsOf(thirdId))[0];
+            expect(taskIds).not.toContain(mapped.task_id);
+        });
+    });
+
     describe('GitLab', () => {
         let integrationId = 0;
 

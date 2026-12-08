@@ -1,7 +1,5 @@
 import axios, { type AxiosInstance } from 'axios';
-import fs from 'fs/promises';
 import http from 'http';
-import { join } from 'path';
 import { Readable } from 'stream';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -31,8 +29,6 @@ vi.mock('emailjs', () => ({
 }));
 
 const port = 1829;
-const IMPORT_MIGRATION_DIR = join(__dirname, '../../../migrations/taskview/sql/1.74.0');
-const FILES_MIGRATION_DIR = join(__dirname, '../../../migrations/taskview/sql/1.67.0');
 
 const api: AxiosInstance = axios.create({
     baseURL: `http://localhost:${port}`,
@@ -165,23 +161,8 @@ async function runWith(behaviour: StubBehaviour = {}) {
     return job!;
 }
 
-async function applyMigration(dir: string) {
-    const client = await Database.getInstance().getClient();
-    await client.query('SELECT pg_advisory_lock(1401067)');
-    try {
-        for (const file of (await fs.readdir(dir)).sort()) {
-            await client.query(await fs.readFile(join(dir, file), 'utf-8'));
-        }
-    } finally {
-        await client.query('SELECT pg_advisory_unlock(1401067)');
-        client.release();
-    }
-}
-
 describe('Import', () => {
     beforeAll(async () => {
-        await applyMigration(FILES_MIGRATION_DIR);
-        await applyMigration(IMPORT_MIGRATION_DIR);
         server = new App(port).listen();
 
         const login = await api.post('/module/auth/login', { login: 'test@mail.dest', password: 'user1!#Q' });

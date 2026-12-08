@@ -1,4 +1,4 @@
-import type { ImportJobProgress, ImportJobStatus, Notification, TimeEntryItem } from 'taskview-api'
+import type { ImportJobProgress, ImportJobStatus, Notification, TimeEntryItem, TvCommentChangeKind } from 'taskview-api'
 
 export type RealtimeEventMap = {
   'notification': {
@@ -56,6 +56,14 @@ export type RealtimeEventMap = {
     goalId: number
     taskIds: number[]
     kind: RealtimeTaskChangeKind
+  }
+  'comments.changed': {
+    event: 'comments.changed'
+    goalId: number
+    taskId: number
+    commentId: number
+    parentId: number | null
+    kind: TvCommentChangeKind
   }
   'import.progress': {
     event: 'import.progress'

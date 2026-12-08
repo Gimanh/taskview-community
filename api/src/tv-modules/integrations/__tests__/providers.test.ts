@@ -3,15 +3,18 @@ import nock from 'nock'
 import { createHmac } from 'crypto'
 import {
     createGitHubWebhook,
+    deleteGitHubWebhook,
     exchangeGitHubCode,
     fetchGitHubIssues,
     fetchGitHubRepos,
     getGitHubOAuthUrl,
+    revokeGitHubOAuthToken,
     updateGitHubIssueState,
     verifyGitHubWebhookSignature,
 } from '../providers/github.provider'
 import {
     createGitLabWebhook,
+    deleteGitLabWebhook,
     exchangeGitLabCode,
     fetchGitLabIssues,
     fetchGitLabRepos,
@@ -22,6 +25,7 @@ import {
 } from '../providers/gitlab.provider'
 import {
     createGiteaWebhook,
+    deleteGiteaWebhook,
     exchangeGiteaCode,
     fetchGiteaIssues,
     fetchGiteaRepos,
@@ -295,5 +299,73 @@ describe('webhook signature verification', () => {
         expect(verifyGitLabWebhookToken('whsec', 'whsec')).toBe(true)
         expect(verifyGitLabWebhookToken('whsec ', 'whsec')).toBe(false)
         expect(verifyGitLabWebhookToken('', 'whsec')).toBe(false)
+    })
+})
+
+describe('removing a repository webhook', () => {
+    it('GitHub deletes the hook by id with the integration token', async () => {
+        nock(GITHUB_API).delete('/repos/o/r/hooks/77').matchHeader('authorization', 'Bearer gh-token').reply(204)
+        await deleteGitHubWebhook({ accessToken: 'gh-token', repoFullName: 'o/r', webhookId: '77' })
+    })
+
+    it('GitLab deletes the hook of the project', async () => {
+        nock(GITLAB_API).delete('/projects/5/hooks/77').matchHeader('authorization', 'Bearer gl-token').reply(204)
+        await deleteGitLabWebhook({ accessToken: 'gl-token', projectId: 5, webhookId: '77' })
+    })
+
+    it('Gitea deletes the hook of the repository', async () => {
+        nock(GITEA_API).delete('/repos/o/r/hooks/77').matchHeader('authorization', 'Bearer gt-token').reply(204)
+        await deleteGiteaWebhook({ accessToken: 'gt-token', repoFullName: 'o/r', webhookId: '77' })
+    })
+
+    it('surfaces a refusal so the caller can log it', async () => {
+        nock(GITHUB_API).delete('/repos/o/r/hooks/77').reply(404, { message: 'Not Found' })
+        await expect(deleteGitHubWebhook({ accessToken: 'gh-token', repoFullName: 'o/r', webhookId: '77' })).rejects.toThrow()
+    })
+})
+
+describe('repository names in API paths', () => {
+    it.each([
+        'acme/app/git/refs/heads/main',
+        'acme/app?',
+        'acme/app#',
+        'acme/../orgs',
+        'acme',
+        '',
+    ])('GitHub and Gitea refuse %j before any request leaves', async (repoFullName) => {
+        await expect(deleteGitHubWebhook({ accessToken: 't', repoFullName, webhookId: '1' })).rejects.toThrow('owner/repository')
+        await expect(updateGitHubIssueState('t', repoFullName, 5, 'closed')).rejects.toThrow('owner/repository')
+        await expect(fetchGitHubIssues('t', repoFullName)).rejects.toThrow('owner/repository')
+        await expect(createGitHubWebhook('t', repoFullName, 'https://api.test/hook', 's')).rejects.toThrow('owner/repository')
+        await expect(deleteGiteaWebhook({ accessToken: 't', repoFullName, webhookId: '1' })).rejects.toThrow('owner/repository')
+        await expect(updateGiteaIssueState({ accessToken: 't', repoFullName, issueNumber: 5, state: 'closed' })).rejects.toThrow('owner/repository')
+    })
+
+    it('keeps a webhook id from reaching another path', async () => {
+        nock(GITHUB_API).delete('/repos/o/r/hooks/1%2F..%2F..%2Fgit').reply(404)
+        await expect(deleteGitHubWebhook({ accessToken: 't', repoFullName: 'o/r', webhookId: '1/../../git' })).rejects.toThrow()
+    })
+})
+
+describe('revoking a GitHub OAuth token', () => {
+    it('asks GitHub to delete that one token, authenticated as the OAuth app', async () => {
+        nock(GITHUB_API)
+            .delete('/applications/gh-id/token', { access_token: 'gho_old' })
+            .basicAuth({ user: 'gh-id', pass: 'gh-secret' })
+            .reply(204)
+
+        await revokeGitHubOAuthToken('gho_old')
+    })
+
+    it('surfaces a refusal so the caller can log it', async () => {
+        nock(GITHUB_API).delete('/applications/gh-id/token').reply(422, { message: 'Validation Failed' })
+        await expect(revokeGitHubOAuthToken('gho_old')).rejects.toThrow()
+    })
+
+    it('does not call GitHub without the app credentials', async () => {
+        const saved = process.env.GITHUB_INTEGRATION_CLIENT_SECRET
+        delete process.env.GITHUB_INTEGRATION_CLIENT_SECRET
+        await expect(revokeGitHubOAuthToken('gho_old')).rejects.toThrow('not configured')
+        process.env.GITHUB_INTEGRATION_CLIENT_SECRET = saved
     })
 })

@@ -37,6 +37,9 @@ export function useGoalPermissionsFor(goalRef: Ref<GoalItem | null>) {
     canManageAutomations: can('AUTOMATION_CAN_MANAGE'),
     canViewWebhooks: can('WEBHOOKS_CAN_VIEW'),
     canManageWebhooks: can('WEBHOOKS_CAN_MANAGE'),
+    canViewComments: can('COMMENT_CAN_VIEW'),
+    canAddComments: can('COMMENT_CAN_ADD'),
+    canManageComments: can('COMMENT_CAN_MANAGE'),
     canAddTask: can('COMPONENT_CAN_ADD_TASKS'),
     canEditTaskDeadline: can('TASK_CAN_EDIT_DEADLINE'),
     canViewTaskPriority: can('TASK_CAN_WATCH_PRIORITY'),
@@ -116,6 +119,9 @@ export const useGoalPermissions = () => {
   const canManageAutomations = computed(() => permissions.AUTOMATION_CAN_MANAGE)
   const canViewWebhooks = computed(() => permissions.WEBHOOKS_CAN_VIEW)
   const canManageWebhooks = computed(() => permissions.WEBHOOKS_CAN_MANAGE)
+  const canViewComments = computed(() => permissions.COMMENT_CAN_VIEW)
+  const canAddComments = computed(() => permissions.COMMENT_CAN_ADD)
+  const canManageComments = computed(() => permissions.COMMENT_CAN_MANAGE)
 
   return {
     permissions,
@@ -164,5 +170,8 @@ export const useGoalPermissions = () => {
     canManageAutomations,
     canViewWebhooks,
     canManageWebhooks,
+    canViewComments,
+    canAddComments,
+    canManageComments,
   }
 }

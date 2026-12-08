@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, exists, gt, ilike, inArray, isNotNull, isNull, lt, notExists, or, sql } from 'drizzle-orm';
 import type { TasksSchemaTypeForSelect } from 'taskview-db-schemas';
-import { GoalsListSchema, TasksAssigneeSchema, TasksSchema, TasksStatusesSchema, TasksToTagsSchema } from 'taskview-db-schemas';
+import { GoalsListSchema, GoalsSchema, TasksAssigneeSchema, TasksSchema, TasksStatusesSchema, TasksToTagsSchema } from 'taskview-db-schemas';
 import { FetchTasksQueryBuilder } from '../../core/FetchTasksQueryBuilder';
 import { Database } from '../../modules/db';
 import { $logger } from '../../modules/logget';
@@ -29,6 +29,8 @@ import {
     type TaskArgUpdate,
     type TaskHistoryRestoreArgs,
     type TaskInsertArgs,
+    type TaskTopPlaceArgs,
+    type TaskUpdateAtTopArgs,
     type TaskReferenceCheckArgs,
     TASK_CREATABLE_COLUMNS,
     TASK_PROJECT_BOUND_COLUMNS,
@@ -287,6 +289,21 @@ export class TasksRepository {
         return result ?? [];
     }
 
+    async fetchSubtasksForTasks(taskIds: number[]): Promise<Map<number, TasksSchemaTypeForSelect[]>> {
+        const byParent = new Map<number, TasksSchemaTypeForSelect[]>();
+        if (taskIds.length === 0) return byParent;
+        const rows = await callWithCatch(() =>
+            this.db.dbDrizzle.select().from(TasksSchema).where(inArray(TasksSchema.parentId, taskIds)).orderBy(asc(TasksSchema.id))
+        );
+        for (const row of rows ?? []) {
+            if (row.parentId === null) continue;
+            const siblings = byParent.get(row.parentId);
+            if (siblings) siblings.push(row);
+            else byParent.set(row.parentId, [row]);
+        }
+        return byParent;
+    }
+
     async moveTask(taskId: number, goalListId: number | null): Promise<boolean> {
         const queryData = updateQuery({
             table: 'tasks.tasks',
@@ -539,13 +556,29 @@ export class TasksRepository {
         return !!(result?.rowCount && result.rowCount > 0);
     }
 
-    async updateTask(data: TaskArgUpdate): Promise<TasksSchemaTypeForSelect | null> {
+    async updateTaskAtTop(args: TaskUpdateAtTopArgs): Promise<TasksSchemaTypeForSelect | null> {
+        const updates = this.updatesOf(args.data);
+        const result = await callWithCatch(() =>
+            this.db.dbDrizzle.transaction(async (tx) => {
+                const kanbanOrder = await this.takeTopPlace({ tx, goalId: args.goalId });
+                return tx.update(TasksSchema).set({ ...updates, kanbanOrder }).where(eq(TasksSchema.id, args.data.id)).returning();
+            })
+        );
+        return result?.[0] ?? null;
+    }
+
+    private updatesOf(data: TaskArgUpdate): Partial<typeof TasksSchema.$inferInsert> {
         const updates: Partial<typeof TasksSchema.$inferInsert> = {};
         for (const column of TASK_UPDATABLE_COLUMNS) {
             if (data[column] !== undefined) {
                 updates[column] = data[column] as never;
             }
         }
+        return updates;
+    }
+
+    async updateTask(data: TaskArgUpdate): Promise<TasksSchemaTypeForSelect | null> {
+        const updates = this.updatesOf(data);
 
         if (Object.keys(updates).length === 0) {
             return this.fetchTaskByIdNew(data.id);
@@ -670,6 +703,15 @@ export class TasksRepository {
             conditions.push(or(...assigneeMatches)!);
         }
 
+        if (data.filters?.lists?.length) {
+            const listIds = data.filters.lists.filter((id) => id !== 0);
+            const listMatches = [
+                ...(listIds.length ? [inArray(TasksSchema.goalListId, listIds)] : []),
+                ...(data.filters.lists.includes(0) ? [isNull(TasksSchema.goalListId)] : []),
+            ];
+            conditions.push(or(...listMatches)!);
+        }
+
         if (data.filters?.statuses?.length) {
             const statusIds = data.filters.statuses.filter((id) => id !== 0);
             const statusMatches = [
@@ -748,7 +790,15 @@ export class TasksRepository {
                 values[column] = args.data[column] as never;
             }
         }
-        const result = await callWithCatch(() => this.db.dbDrizzle.insert(TasksSchema).values(values).returning());
+        const result = await callWithCatch(() => {
+            if (values.kanbanOrder !== null && values.kanbanOrder !== undefined) {
+                return this.db.dbDrizzle.insert(TasksSchema).values(values).returning();
+            }
+            return this.db.dbDrizzle.transaction(async (tx) => {
+                const kanbanOrder = await this.takeTopPlace({ tx, goalId: args.data.goalId });
+                return tx.insert(TasksSchema).values({ ...values, kanbanOrder }).returning();
+            });
+        });
         if (!result) return [];
         return result;
     }
@@ -798,19 +848,6 @@ export class TasksRepository {
         return result ?? [];
     }
 
-    async fetchTaskWithMinKanbanOrder(goalId: number, columnId?: number | null): Promise<number | null> {
-        const conditions = [
-            eq(TasksSchema.goalId, goalId),
-        ];
-        if (columnId !== undefined) {
-            conditions.push(columnId === null ? isNull(TasksSchema.statusId) : eq(TasksSchema.statusId, columnId));
-        }
-        const result = await callWithCatch(() => this.db.dbDrizzle.select({
-            minKanbanOrder: sql<number>`MIN(kanban_order)`
-        }).from(TasksSchema).where(and(...conditions)));
-        return result?.[0]?.minKanbanOrder ?? null;
-    }
-
     async referencesOutsideGoal(args: TaskReferenceCheckArgs): Promise<boolean> {
         const db = this.db.dbDrizzle;
         if (args.goalListId != null) {
@@ -844,8 +881,17 @@ export class TasksRepository {
 
     static readonly KANBAN_ORDER_GAP = 16384;
 
-    async getNextKanbanOrder(goalId: number, columnId?: number | null): Promise<number> {
-        const min = await this.fetchTaskWithMinKanbanOrder(goalId, columnId);
-        return (min ?? 0) - TasksRepository.KANBAN_ORDER_GAP;
+    /**
+     * The place above every task of the project, for a task that is written in the same transaction. Two requests
+     * reading it at the same moment would get the same place and the second would break the unique order of the
+     * column, so the project row stays locked until the transaction ends.
+     */
+    async takeTopPlace(args: TaskTopPlaceArgs): Promise<number> {
+        await args.tx.select({ id: GoalsSchema.id }).from(GoalsSchema).where(eq(GoalsSchema.id, args.goalId)).for('no key update');
+        const [lowest] = await args.tx
+            .select({ order: sql<number | null>`MIN(${TasksSchema.kanbanOrder})` })
+            .from(TasksSchema)
+            .where(eq(TasksSchema.goalId, args.goalId));
+        return (lowest?.order ?? 0) - TasksRepository.KANBAN_ORDER_GAP;
     }
 }

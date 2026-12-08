@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import type { IntegrationArgAdd, IntegrationItem, RepoItem } from 'taskview-api'
+import type { IntegrationArgAdd, IntegrationItem, IntegrationsConfig, RepoItem } from 'taskview-api'
 import { $tvApi } from '@/plugins/axios'
 
 interface IntegrationsStoreState {
@@ -7,6 +7,7 @@ interface IntegrationsStoreState {
   integrations: IntegrationItem[]
   repos: RepoItem[]
   reposLoading: boolean
+  config: IntegrationsConfig | null
 }
 
 export const useIntegrationsStore = defineStore('integrations', {
@@ -15,8 +16,19 @@ export const useIntegrationsStore = defineStore('integrations', {
     integrations: [],
     repos: [],
     reposLoading: false,
+    config: null,
   }),
+  getters: {
+    githubAppEnabled: (state): boolean => !!state.config?.githubApp.enabled,
+    githubAppInstallUrl: (state): string | null => state.config?.githubApp.installUrl ?? null,
+  },
   actions: {
+    async fetchConfig(): Promise<void> {
+      if (this.config) return
+      this.config = await $tvApi.integrations.fetchConfig() || null
+    },
+
+
     async fetchIntegrations(projectId: number): Promise<void> {
       if (this.loading) return
       this.loading = true

@@ -44,7 +44,7 @@ export class NotificationService {
             return;
         }
 
-        const notification = await this.repo.create({ userId, taskId, type, title: message.title, body: message.body });
+        const notification = await this.repo.create({ userId, taskId, type, title: message.title, body: message.body, commentId: meta.commentId ?? null });
         if (!notification) {
             $logger.warn(`[NotificationService] Failed to create notification record for user ${userId}`);
             return;

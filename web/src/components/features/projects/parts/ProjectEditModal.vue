@@ -41,6 +41,13 @@
           />
         </UFormField>
         <UFormField
+          v-if="!project?.isInbox"
+          :label="t('projects.deadline')"
+          :description="t('projects.deadlineHint')"
+        >
+          <ProjectDeadlineField v-model="form.deadline" />
+        </UFormField>
+        <UFormField
           :label="t('projects.color')"
           :description="t('projects.colorHint')"
         >
@@ -90,6 +97,7 @@ import TvColorPresetPicker from '@/components/features/base/TvColorPresetPicker.
 import { projectColor } from '@/helpers/color'
 import { useTaskView } from '@/composables/useTaskView'
 import { useProjectTheme } from '@/composables/useProjectTheme'
+import ProjectDeadlineField from './ProjectDeadlineField.vue'
 import ProjectThemePicker from './ProjectThemePicker.vue'
 import type { ProjectTheme } from 'taskview-api'
 
@@ -114,6 +122,7 @@ const form = reactive<ProjectSaveData>({
   description: '',
   estimateUnit: 'points',
   color: null,
+  deadline: null,
 })
 
 const estimateUnitItems = computed(() => [
@@ -129,6 +138,7 @@ watch(
       form.description = project.description || ''
       form.estimateUnit = project.estimateUnit ?? 'points'
       form.color = projectColor(project)
+      form.deadline = project.deadline ?? null
       theme.value = projectThemeOf(project.id)
     }
   },
@@ -144,7 +154,7 @@ function save() {
   if (project && JSON.stringify(theme.value) !== JSON.stringify(projectThemeOf(project.id))) {
     setProjectTheme({ projectId: project.id, theme: theme.value })
   }
-  emit('save', { name: form.name, description: form.description, estimateUnit: form.estimateUnit, color: form.color })
+  emit('save', { ...form })
   close()
 }
 </script>

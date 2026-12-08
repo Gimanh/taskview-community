@@ -150,7 +150,7 @@ import { $ls, $tvApi } from '@/plugins/axios'
 import { useTaskView } from '@/composables/useTaskView'
 import { useInbox } from '@/composables/useInbox'
 import { useWeekStart } from '@/composables/useWeekStart'
-import { projectColor } from '@/helpers/color'
+import { useProjectOptions } from '@/composables/useProjectOptions'
 import { calendarSpanLabel, spanTaskDates, type CalendarSpan } from '@/helpers/taskCalendarDates'
 import { goalHasPermission } from '@/composables/useGoalPermissions'
 import ProjectMarkerIcon from '@/components/features/projects/parts/ProjectMarkerIcon.vue'
@@ -202,7 +202,7 @@ const tasksStore = useTasksStore()
 const kanbanStore = useKanbanStore()
 const graphStore = useGraphStore()
 const { isMobile } = useTaskView()
-const { inbox, isOwnInbox } = useInbox()
+const { inbox } = useInbox()
 
 const descriptionInput = useTemplateRef('descriptionInput')
 
@@ -265,16 +265,7 @@ watch(model, async (isOpen) => {
   }
 })
 
-const goalOptions = computed(() => {
-  const active = goalsStore.goals.filter(g => !g.archive)
-  const options = active
-    .filter(g => !isOwnInbox(g))
-    .map(g => ({ label: g.name, value: g.id, color: projectColor(g), inbox: false }))
-  if (inbox.value) {
-    options.unshift({ label: t('projects.inbox'), value: inbox.value.id, color: null, inbox: true })
-  }
-  return options
-})
+const goalOptions = useProjectOptions()
 
 const selectedGoal = computed(() => goalOptions.value.find(o => o.value === selectedGoalId.value) ?? null)
 

@@ -10,6 +10,8 @@ export type CalendarUnscheduledQuery = {
   // 0 stands for tasks without an assignee / a priority
   assignees: number[]
   priorities: UnscheduledPriorityFilter[]
+  // 0 stands for tasks outside every list
+  lists: number[]
   // Most urgent first; without access to priorities, newest first
   byPriority: boolean
 }

@@ -1,8 +1,10 @@
 import axios from 'axios';
 import { createHmac, timingSafeEqual } from 'crypto';
+import type { GitHubDeleteWebhookArgs } from '../types';
+import { repoApiPath } from '../integrations.utils';
 
 export const GITHUB_BASE_URL = process.env.GITHUB_BASE_URL || 'https://github.com';
-const GITHUB_API_URL = process.env.GITHUB_API_URL || 'https://api.github.com';
+export const GITHUB_API_URL = process.env.GITHUB_API_URL || 'https://api.github.com';
 const GITHUB_OAUTH_URL = `${GITHUB_BASE_URL}/login/oauth/authorize`;
 const GITHUB_TOKEN_URL = `${GITHUB_BASE_URL}/login/oauth/access_token`;
 
@@ -89,7 +91,7 @@ export async function fetchGitHubIssues(accessToken: string, repoFullName: strin
     const perPage = 100;
 
     while (true) {
-        const res = await axios.get<GitHubIssue[]>(`${GITHUB_API_URL}/repos/${repoFullName}/issues`, {
+        const res = await axios.get<GitHubIssue[]>(`${GITHUB_API_URL}/repos/${repoApiPath(repoFullName)}/issues`, {
             headers: {
                 Authorization: `Bearer ${accessToken}`,
                 Accept: 'application/vnd.github+json',
@@ -120,7 +122,7 @@ export async function createGitHubWebhook(
     secret: string,
 ): Promise<{ id: number }> {
     const res = await axios.post<{ id: number }>(
-        `${GITHUB_API_URL}/repos/${repoFullName}/hooks`,
+        `${GITHUB_API_URL}/repos/${repoApiPath(repoFullName)}/hooks`,
         {
             name: 'web',
             active: true,
@@ -141,6 +143,28 @@ export async function createGitHubWebhook(
     return { id: res.data.id };
 }
 
+export async function deleteGitHubWebhook(args: GitHubDeleteWebhookArgs): Promise<void> {
+    await axios.delete(`${GITHUB_API_URL}/repos/${repoApiPath(args.repoFullName)}/hooks/${encodeURIComponent(args.webhookId)}`, {
+        headers: {
+            Authorization: `Bearer ${args.accessToken}`,
+            Accept: 'application/vnd.github+json',
+        },
+    });
+}
+
+export async function revokeGitHubOAuthToken(accessToken: string): Promise<void> {
+    const clientId = process.env.GITHUB_INTEGRATION_CLIENT_ID;
+    const clientSecret = process.env.GITHUB_INTEGRATION_CLIENT_SECRET;
+    if (!clientId || !clientSecret) {
+        throw new Error('GitHub integration OAuth is not configured');
+    }
+    await axios.delete(`${GITHUB_API_URL}/applications/${encodeURIComponent(clientId)}/token`, {
+        auth: { username: clientId, password: clientSecret },
+        headers: { Accept: 'application/vnd.github+json' },
+        data: { access_token: accessToken },
+    });
+}
+
 export function verifyGitHubWebhookSignature(rawBody: Buffer, signature: string, secret: string): boolean {
     const expected = 'sha256=' + createHmac('sha256', secret).update(rawBody).digest('hex');
     try {
@@ -157,7 +181,7 @@ export async function updateGitHubIssueState(
     state: 'open' | 'closed',
 ): Promise<void> {
     await axios.patch(
-        `${GITHUB_API_URL}/repos/${repoFullName}/issues/${issueNumber}`,
+        `${GITHUB_API_URL}/repos/${repoApiPath(repoFullName)}/issues/${Number(issueNumber)}`,
         { state },
         {
             headers: {

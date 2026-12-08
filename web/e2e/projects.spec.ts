@@ -2,7 +2,9 @@ import { test, expect } from '@playwright/test'
 import {
   setupAndLogin,
   addProject,
-  openProjectMenu,
+  dismissReminder,
+  openArchiveInProjectPicker,
+  openProjectPicker,
   cleanupProjects,
 } from './test-helpers'
 
@@ -25,46 +27,50 @@ test.describe('Projects', () => {
   })
 
   test('user can edit project', async ({ page }) => {
-    const projectName = `Edit Me ${Date.now()}`
-    await addProject(page, projectName)
+    await addProject(page, `Edit Me ${Date.now()}`)
     const newName = `Edited ${Date.now()}`
-    await openProjectMenu(page, projectName)
-    await page.getByTestId('context-menu-edit').click()
+    await dismissReminder(page)
+
+    await page.getByTestId('project-edit-button').click()
     await page.getByTestId('project-edit-name').fill(newName)
     await page.getByTestId('project-edit-save').click()
 
-    await expect(page.getByText(newName).first()).toBeVisible({ timeout: 5000 })
+    await expect(page.getByTestId('project-select-trigger')).toContainText(newName)
   })
 
   test('user can delete project', async ({ page }) => {
     const projectName = `Delete Me ${Date.now()}`
     await addProject(page, projectName)
-    await page.waitForTimeout(1000)
-    await openProjectMenu(page, projectName)
-    await page.getByTestId('context-menu-delete').click({ force: true })
+
+    await page.getByTestId('project-delete-button').click()
     await page.getByTestId('confirm-delete-button').click()
-    await expect(page.getByText(projectName)).toHaveCount(0)
+
+    await expect(page.getByTestId('project-select-trigger')).not.toContainText(projectName)
+    await openProjectPicker(page)
+    await expect(page.getByTestId(`project-option-${projectName}`)).toHaveCount(0)
   })
 
   test('user can archive project', async ({ page }) => {
     const projectName = `Archive Me ${Date.now()}`
     await addProject(page, projectName)
-    await openProjectMenu(page, projectName)
-    await page.getByTestId('context-menu-move-to-archive').click()
-    await page.getByTestId('archive-list-collapsible').click()
-    await expect(page.getByTestId(`project-row-${projectName}`)).toBeVisible()
+
+    await page.getByTestId('project-archive-button').click()
+
+    await openArchiveInProjectPicker(page)
+    await expect(page.getByTestId(`project-archived-option-${projectName}`)).toBeVisible()
+    await expect(page.getByTestId(`project-option-${projectName}`)).toHaveCount(0)
   })
 
   test('user can unarchive project', async ({ page }) => {
     const projectName = `Unarchive Me ${Date.now()}`
     await addProject(page, projectName)
-    await openProjectMenu(page, projectName)
-    await page.getByTestId('context-menu-move-to-archive').click()
-    await page.waitForTimeout(1000)
-    await page.getByTestId('archive-list-collapsible').click()
-    await page.getByTestId(`project-row-${projectName}`).first().waitFor({ state: 'visible', timeout: 5000 })
-    await openProjectMenu(page, projectName)
-    await page.getByTestId('context-menu-restore-from-archive').click({ force: true })
-    await expect(page.getByText(projectName).first()).toBeVisible({ timeout: 5000 })
+    await page.getByTestId('project-archive-button').click()
+    await openArchiveInProjectPicker(page)
+    await page.getByTestId(`project-archived-option-${projectName}`).click()
+
+    await page.getByTestId('project-restore-button').click()
+
+    await openProjectPicker(page)
+    await expect(page.getByTestId(`project-option-${projectName}`)).toBeVisible()
   })
 })

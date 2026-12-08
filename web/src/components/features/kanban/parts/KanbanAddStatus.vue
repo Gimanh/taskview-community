@@ -13,6 +13,7 @@
 
       <UButton
         v-if="statusName.trim()"
+        variant="soft"
         data-testid="kanban-add-column-submit"
         @click="addStatus"
       >

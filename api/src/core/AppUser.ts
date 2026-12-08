@@ -21,6 +21,7 @@ import { RecurrenceManager } from '../tv-modules/recurrence/RecurrenceManager';
 import { FilesManager } from '../tv-modules/files/FilesManager';
 import { AutomationsManager } from '../tv-modules/automations/AutomationsManager';
 import { ImportManager } from '../tv-modules/import/ImportManager';
+import { CommentsManager } from '../tv-modules/comments/CommentsManager';
 import type { UserDbRecord, UserJwtPayload } from '../types/auth.types';
 import { GoalPermissionsFetcher } from './GoalPermissionsFetcher';
 
@@ -36,6 +37,7 @@ export class AppUser {
     public readonly authManager: AuthManager;
     private hasActiveToken: boolean = false;
     private apiTokenAuth: boolean = false;
+    private apiTokenId?: number;
     private tokenPermissions?: string[];
     private allowedGoalIds?: number[];
     private userDataFromDb?: UserDbRecord;
@@ -55,6 +57,7 @@ export class AppUser {
     public readonly filesManager: FilesManager;
     public readonly automationsManager: AutomationsManager;
     public readonly importManager: ImportManager;
+    public readonly commentsManager: CommentsManager;
 
     constructor(userData?: UserJwtPayload) {
         this.userData = userData;
@@ -82,6 +85,7 @@ export class AppUser {
         this.filesManager = new FilesManager(this);
         this.automationsManager = new AutomationsManager(this);
         this.importManager = new ImportManager(this);
+        this.commentsManager = new CommentsManager(this);
     }
 
     getTokenId(): number | undefined {
@@ -124,6 +128,15 @@ export class AppUser {
 
     isApiTokenAuth(): boolean {
         return this.apiTokenAuth;
+    }
+
+    /** Id of the API or OAuth token the request came with; the rate limit counts per token. */
+    setApiTokenId(id: number) {
+        this.apiTokenId = id;
+    }
+
+    getApiTokenId(): number | undefined {
+        return this.apiTokenId;
     }
 
     getAllowedGoalIds(): number[] | undefined {

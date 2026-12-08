@@ -32,6 +32,7 @@ export function registerGoalsTools(server: McpServer, api: TvApi) {
         name: z.string().describe('Project name'),
         description: z.string().optional().describe('Project description'),
         color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe('Project color as #rrggbb'),
+        deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Day the project is due, YYYY-MM-DD'),
         organizationId: z.coerce.number().optional().describe('Organization ID to create the project in'),
       },
     },
@@ -49,12 +50,13 @@ export function registerGoalsTools(server: McpServer, api: TvApi) {
     {
       title: 'Update project',
       annotations: toolAnnotations.write,
-      description: 'Update a project (goal) — name, description, color',
+      description: 'Update a project (goal) — name, description, color, deadline',
       inputSchema: {
         id: z.coerce.number().describe('Project (goal) ID'),
         name: z.string().optional().describe('New name'),
         description: z.string().optional().describe('New description'),
         color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional().describe('New color as #rrggbb, null removes it'),
+        deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().describe('Day the project is due, YYYY-MM-DD; null removes it'),
         archive: z.union([z.literal(0), z.literal(1)]).optional().describe('Archive status: 0=active, 1=archived'),
       },
     },

@@ -1,0 +1,1 @@
+ALTER TABLE tasks.goals ADD COLUMN IF NOT EXISTS deadline DATE;

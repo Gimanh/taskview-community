@@ -163,9 +163,10 @@ export default class GoalsManager {
     }
 
     async updateGoalNew(goalData: GoalsArgUpdate): Promise<GoalsItemForClientWithPermissions | false> {
-        // The Inbox must never be archived. Archiving flows through this endpoint
+        // The Inbox must never be archived and has no deadline. Archiving flows through this endpoint
         // (PATCH /module/goals), not the unrouted updateArchive, so the guard lives here.
-        if (goalData.archive === 1 && (await this.isInboxGoal(goalData.id))) {
+        const restricted = goalData.archive === 1 || (goalData.deadline !== undefined && goalData.deadline !== null);
+        if (restricted && (await this.isInboxGoal(goalData.id))) {
             return false;
         }
 

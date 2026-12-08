@@ -1,8 +1,6 @@
 import axios, { type AxiosInstance } from 'axios';
 import { and, eq } from 'drizzle-orm';
-import fs from 'fs/promises';
 import http from 'http';
-import { join } from 'path';
 import { TasksSchema, TasksToTagsSchema } from 'taskview-db-schemas';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import App from '../../../App';
@@ -18,7 +16,6 @@ vi.mock('emailjs', () => ({
 
 const port = 1828;
 const url = `http://localhost:${port}`;
-const MIGRATION_DIR = join(__dirname, '../../../migrations/taskview/sql/1.69.0');
 const LOGIN = 'test@mail.dest';
 const PASSWORD = 'user1!#Q';
 
@@ -99,26 +96,14 @@ async function issueToken(allowedPermissions: string[]) {
 
 describe('Automations module', () => {
     beforeAll(async () => {
-        const db = Database.getInstance();
-        const client = await db.getClient();
         server = new App(port).listen();
 
         const login = await api.post('/module/auth/login', { login: LOGIN, password: PASSWORD });
         expect(login.status).toBe(200);
         jwt = login.data.access;
 
-        // Other specs re-apply older all-triggers.sql in parallel; projects are created under the lock so they get this version's role grants.
-        await client.query('SELECT pg_advisory_lock(1401067)');
-        try {
-            for (const file of (await fs.readdir(MIGRATION_DIR)).sort()) {
-                await client.query(await fs.readFile(join(MIGRATION_DIR, file), 'utf-8'));
-            }
-            goalId = await createGoal('automations-it');
-            otherGoalId = await createGoal('automations-it-other');
-        } finally {
-            await client.query('SELECT pg_advisory_unlock(1401067)');
-            client.release();
-        }
+        goalId = await createGoal('automations-it');
+        otherGoalId = await createGoal('automations-it-other');
 
         doneColumnId = await createColumn(goalId, 'Done');
         reviewColumnId = await createColumn(goalId, 'Review');

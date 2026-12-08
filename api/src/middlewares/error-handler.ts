@@ -8,7 +8,8 @@ interface CustomError extends Error {
 const sendError = (err: CustomError, res: Response) => {
     const statusCode = err.status || 500;
     const isProduction = process.env.NODE_ENV === 'production';
-    const userMessage = isProduction ? 'Internal Server Error' : err.message || 'Something went wrong';
+    const hideDetails = isProduction && statusCode >= 500;
+    const userMessage = hideDetails ? 'Internal Server Error' : err.message || 'Something went wrong';
     res.status(statusCode).json({ message: userMessage });
 };
 
