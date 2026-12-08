@@ -219,9 +219,9 @@ export const TaskFieldPermissionsForEditOrCreation = {
 
 
     parentId: GoalPermissions.TASKS_CAN_ADD_SUBTASKS,
-    statusId: GoalPermissions.TASKS_CAN_DELETE,
+    statusId: GoalPermissions.KANBAN_CAN_MANAGE,
     taskOrder: GoalPermissions.TASKS_CAN_DELETE,
-    kanbanOrder: GoalPermissions.TASKS_CAN_DELETE,
+    kanbanOrder: GoalPermissions.KANBAN_CAN_MANAGE,
     amount: GoalPermissions.TASKS_CAN_DELETE,
     transactionType: GoalPermissions.TASKS_CAN_DELETE,
     nodeGraphPosition: GoalPermissions.TASKS_CAN_DELETE,

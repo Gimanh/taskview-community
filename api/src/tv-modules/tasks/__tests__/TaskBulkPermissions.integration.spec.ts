@@ -129,7 +129,7 @@ const CASES: TaskBulkPermissionsSpecCase[] = [
     },
     {
         name: 'kanban column',
-        permission: GoalPermissions.TASKS_CAN_DELETE,
+        permission: GoalPermissions.KANBAN_CAN_MANAGE,
         operation: () => ({ type: 'status', statusId }),
         applied: (state) => state.statusId === statusId,
         control: setPriority,

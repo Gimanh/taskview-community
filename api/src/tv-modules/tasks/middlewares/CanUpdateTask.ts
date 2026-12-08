@@ -1,5 +1,6 @@
 import { type } from 'arktype';
 import type { NextFunction, Request, Response } from 'express';
+import { $logger } from '../../../modules/logget';
 import { EntryUpdatePermissionChecker } from '../../auth/EntryUpdatePermissionChecker';
 import { TaskArkTypeUpdate } from '../tasks.server.types';
 
@@ -18,6 +19,10 @@ export const CanUpdateTask = async (req: Request, res: Response, next: NextFunct
     const checkResult = await entityPermissionChecker.check();
 
     if (checkResult !== true) {
+        $logger.warn(
+            { taskId: output.id, userId: req.appUser.getUserData()?.id, fields: Object.keys(output), reason: entityPermissionChecker.getMessage() },
+            '[tasks] task update refused',
+        );
         return res.status(403).send(entityPermissionChecker.getMessage());
     }
 
