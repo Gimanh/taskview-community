@@ -80,7 +80,7 @@ const sprints = ref<Sprint[]>([])
 const loadedGoalId = ref<number | null>(null)
 const loading = ref(false)
 
-const goal = computed(() => goalsStore.goalMap.get(props.goalId) ?? null)
+const goal = computed(() => goalsStore.anyGoalMap.get(props.goalId) ?? null)
 const { canViewSprints: canView, canAssignSprintTasks: canAssign } = useGoalPermissionsFor(goal)
 
 const currentSprintName = computed(() => {

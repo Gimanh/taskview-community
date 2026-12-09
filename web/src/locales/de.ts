@@ -330,6 +330,7 @@ export default {
       pickProject: 'Projekt mit Aufgaben ohne Datum',
       allProjects: 'Alle Projekte',
       findProject: 'Projekt suchen',
+      allOrganizations: 'Alle Organisationen',
     },
     subtasks: 'Unteraufgaben: {count}',
     moveError: 'Die neuen Termine konnten nicht gespeichert werden. Die Aufgabe ist wieder an ihrem Platz.',

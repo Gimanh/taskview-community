@@ -52,7 +52,7 @@ const goalsStore = useGoalsStore()
 const planProject = useMainCalendarPlanProject()
 
 const goal = computed(() => {
-  const found = planProject.value ? goalsStore.goalMap.get(planProject.value) : undefined
+  const found = planProject.value ? goalsStore.anyGoalMap.get(planProject.value) : undefined
   return found && !found.archive ? found : null
 })
 

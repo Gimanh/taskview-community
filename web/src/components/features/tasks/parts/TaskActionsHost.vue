@@ -124,12 +124,16 @@ async function handleDelete() {
 }
 
 function handleMoved(result: TaskResponseMoveToProject) {
-  const project = goalsStore.goalMap.get(result.goalId)?.name ?? ''
+  // The task may belong to another organization than the open one, e.g. on the calendar of all organizations
+  const target = goalsStore.anyGoalMap.get(result.goalId)
+  const project = target?.name ?? ''
+  const orgSlug = organizationStore.organizations.find((org) => org.id === target?.organizationId)?.slug
+    ?? organizationStore.currentOrgSlug
   const open = async () => {
     await router.push({
       name: 'user',
       params: {
-        orgSlug: organizationStore.currentOrgSlug,
+        orgSlug,
         projectId: String(result.goalId),
         listId: String(ALL_TASKS_LIST_ID),
         taskId: String(result.taskId),

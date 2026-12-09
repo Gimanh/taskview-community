@@ -60,6 +60,7 @@
   <MainScreenAddTaskDialog
     v-model="addOpen"
     :span="addSpan ?? undefined"
+    :all-organizations="allOrganizations"
     @added="store.refresh()"
   />
 </template>
@@ -83,6 +84,7 @@ import { useInbox } from '@/composables/useInbox'
 import { goalHasPermission } from '@/composables/useGoalPermissions'
 import { useTaskDetailPanel } from '@/composables/useTaskDetailPanel'
 import { useCalendarUnscheduledPanel, useMainCalendarFilters, useMainCalendarPlanProject } from '@/composables/useCalendarRouteState'
+import { useMainCalendarAllOrganizations } from '@/composables/useMainCalendarAllOrganizations'
 import { projectColor } from '@/helpers/color'
 import type { CalendarSpan } from '@/helpers/taskCalendarDates'
 import type { TaskItem } from '@/types/tasks.types'
@@ -99,17 +101,20 @@ const filters = useMainCalendarFilters()
 
 const tasks = computed(() => store.tasks.filter(filters.matches))
 
+const allOrganizations = useMainCalendarAllOrganizations()
+const shownGoals = computed(() => (allOrganizations.value ? [...goalsStore.anyGoalMap.values()] : goalsStore.goals))
+
 // A task added from a day gets that date, so the project must allow both
-const canCreate = computed(() => goalsStore.goals.some((goal) => !goal.archive
+const canCreate = computed(() => shownGoals.value.some((goal) => !goal.archive
   && goalHasPermission(goal, 'COMPONENT_CAN_ADD_TASKS')
   && goalHasPermission(goal, 'TASK_CAN_EDIT_DEADLINE')))
 
 function canEditTask(task: TaskItem): boolean {
-  return goalHasPermission(goalsStore.goalMap.get(task.goalId), 'TASK_CAN_EDIT_DEADLINE')
+  return goalHasPermission(goalsStore.anyGoalMap.get(task.goalId), 'TASK_CAN_EDIT_DEADLINE')
 }
 
 function canCompleteTask(task: TaskItem): boolean {
-  return goalHasPermission(goalsStore.goalMap.get(task.goalId), 'TASK_CAN_EDIT_STATUS')
+  return goalHasPermission(goalsStore.anyGoalMap.get(task.goalId), 'TASK_CAN_EDIT_STATUS')
 }
 
 // Completing a repeating task makes its next occurrence on the server: load it into the calendar
@@ -119,12 +124,15 @@ async function saveComplete({ task, complete }: TaskCompleteArgs): Promise<boole
   return saved
 }
 
+// With every organization shown, a project is named with its organization: each one may have an "Inbox" of its own
 function taskProject(task: TaskItem) {
-  const goal = goalsStore.goalMap.get(task.goalId)
+  const goal = goalsStore.anyGoalMap.get(task.goalId)
   if (!goal) return null
-  return isOwnInbox(goal)
-    ? { name: t('projects.inbox'), color: null }
-    : { name: goal.name, color: projectColor(goal) }
+  if (isOwnInbox(goal)) return { name: t('projects.inbox'), color: null }
+  const organization = allOrganizations.value
+    ? orgStore.organizations.find((org) => org.id === goal.organizationId)?.name
+    : undefined
+  return { name: organization ? `${organization} · ${goal.name}` : goal.name, color: projectColor(goal) }
 }
 
 // One day wider on each side: a task with a time is stored in UTC and can fall on a neighbouring local day
@@ -134,9 +142,12 @@ function loadRange(value: TaskCalendarRange) {
   range.value = value
 }
 
-watch([range, () => orgStore.currentOrg?.id], ([value]) => {
+watch([range, () => orgStore.currentOrg?.id, allOrganizations], ([value, , all]) => {
   if (!value) return
-  store.fetchTasks({ from: format(addDays(value.start, -1), DAY_FORMAT), to: format(value.end, DAY_FORMAT) })
+  store.fetchTasks({
+    period: { from: format(addDays(value.start, -1), DAY_FORMAT), to: format(value.end, DAY_FORMAT) },
+    allOrganizations: all,
+  })
 })
 
 // The task card may change dates, the project or anything else shown here
@@ -153,7 +164,16 @@ const drawerOpen = ref(false)
 const panelShown = computed(() => !isMobile.value && panelOpen.value)
 const panelRef = useTemplateRef<HTMLElement>('panel')
 
-const canPlan = computed(() => goalHasPermission(goalsStore.goalMap.get(planProject.value ?? 0), 'TASK_CAN_EDIT_DEADLINE'))
+const canPlan = computed(() => goalHasPermission(goalsStore.anyGoalMap.get(planProject.value ?? 0), 'TASK_CAN_EDIT_DEADLINE'))
+
+// Back to the open organization: projects of the others picked in the filter would hide every task,
+// and one picked in the undated panel would stay there as a bare id
+watch(allOrganizations, (all, wasAll) => {
+  if (all || !wasAll) return
+  const kept = filters.projects.value.filter((id) => goalsStore.goalMap.has(id))
+  if (kept.length !== filters.projects.value.length) filters.projects.value = kept
+  if (planProject.value && !goalsStore.goalMap.has(planProject.value)) planProject.value = null
+})
 
 // Only a task of the panel's project may go back into it
 const { draggingFromCalendar, onDrop, onEventDragStart, onEventDragStop } = useCalendarUnscheduledDrop({

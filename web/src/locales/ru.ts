@@ -344,6 +344,7 @@ export default {
       pickProject: 'Проект с задачами без даты',
       allProjects: 'Все проекты',
       findProject: 'Найти проект',
+      allOrganizations: 'Все организации',
     },
     subtasks: 'Подзадачи: {count}',
     moveError: 'Не удалось сохранить новые даты. Задача вернулась на прежнее место.',

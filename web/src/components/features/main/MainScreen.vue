@@ -17,7 +17,7 @@
           <UButton
             v-if="view === 'calendar'"
             icon="i-lucide-filter"
-            :color="showCalendarFilters || calendarFilters.isFiltered.value ? 'primary' : 'neutral'"
+            :color="showCalendarFilters || calendarFilters.isFiltered.value || allOrganizations ? 'primary' : 'neutral'"
             variant="soft"
             size="md"
             class="shrink-0"
@@ -96,12 +96,14 @@ import MainCalendar from './screen-main/calendar/MainCalendar.vue'
 import MainDashboard from './screen-main/dashboard/MainDashboard.vue'
 import MainCalendarFilters from './screen-main/calendar/MainCalendarFilters.vue'
 import { useMainCalendarFilters } from '@/composables/useCalendarRouteState'
+import { useMainCalendarAllOrganizations } from '@/composables/useMainCalendarAllOrganizations'
 
 const { t } = useI18n()
 
 const view = useLsRef<'list' | 'widgets' | 'calendar' | 'dashboard'>('main-screen-view', 'list')
 const showCalendarFilters = ref(false)
 const calendarFilters = useMainCalendarFilters()
+const allOrganizations = useMainCalendarAllOrganizations()
 
 const baseScreenStore = useBaseScreenStore()
 const collaborationStore = useCollaborationStore()

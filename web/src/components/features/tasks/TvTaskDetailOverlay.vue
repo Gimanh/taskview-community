@@ -113,7 +113,7 @@ const task = computed(() => tasksStore.selectedTask ?? null)
 // get permissions from the task's goal, not the sidebar selection
 const taskGoal = computed(() => {
   const goalId = task.value?.goalId
-  return goalId ? goalsStore.goalMap.get(goalId) ?? null : null
+  return goalId ? goalsStore.anyGoalMap.get(goalId) ?? null : null
 })
 provideGoalPermissions(taskGoal)
 

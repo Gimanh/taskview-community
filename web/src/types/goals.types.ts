@@ -25,6 +25,8 @@ export type GoalsStoreState = {
     goals: GoalItem[];
     /** Inbox of the user's personal organization, loaded while another organization is open */
     personalInbox: GoalItem | null;
+    /** Projects of every organization, loaded only for the views that show all of them */
+    allGoals: GoalItem[];
 };
 
 export type GoalEventMoreMenu = {

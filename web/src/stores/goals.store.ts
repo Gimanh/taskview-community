@@ -7,6 +7,7 @@ import { useOrganizationStore } from './organization.store'
 
 // Counts the projects added, changed or removed here, so a list that was loading meanwhile is not trusted
 let localChanges = 0
+let latestAllGoalsRequest = 0
 
 export const useGoalsStore = defineStore('goals', {
   state: (): GoalsStoreState => ({
@@ -15,10 +16,17 @@ export const useGoalsStore = defineStore('goals', {
     selectedItemId: -1,
     goals: [],
     personalInbox: null,
+    allGoals: [],
   }),
   getters: {
     goalMap: (state) => {
       return new Map(state.goals.map((goal) => [goal.id, goal]))
+    },
+
+    // A task may belong to another organization than the open one: its project is found among all of them.
+    // The open organization's list is the fresher one and wins
+    anyGoalMap: (state) => {
+      return new Map([...state.allGoals, ...state.goals].map((goal) => [goal.id, goal]))
     },
 
     selectedGoal: (state) => state.goals.find((goal) => goal.id === state.selectedItemId),
@@ -72,11 +80,21 @@ export const useGoalsStore = defineStore('goals', {
       this.initialized = true
     },
 
+    async fetchAllGoals(): Promise<void> {
+      const request = ++latestAllGoalsRequest
+      const changesBefore = localChanges
+      const result = await $tvApi.goals.fetchGoals()
+      if (request !== latestAllGoalsRequest || !result) return
+      if (localChanges !== changesBefore) return this.fetchAllGoals()
+      this.allGoals = result
+    },
+
     async addGoal(goal: GoalArgItemAdd): Promise<GoalItem | null> {
       const goalWithPermissions = await $tvApi.goals.createGoal(goal)
       if (!goalWithPermissions) return null
       localChanges++
       this.goals.unshift(goalWithPermissions)
+      if (this.allGoals.length) this.allGoals.unshift(goalWithPermissions)
       return goalWithPermissions
     },
 
@@ -87,6 +105,10 @@ export const useGoalsStore = defineStore('goals', {
       const index = this.goals.findIndex((g) => +g.id === +goal.id)
       if (index !== -1) {
         this.goals[index] = goalWithPermissions
+      }
+      const allIndex = this.allGoals.findIndex((g) => +g.id === +goal.id)
+      if (allIndex !== -1) {
+        this.allGoals[allIndex] = goalWithPermissions
       }
       return true
     },
@@ -99,6 +121,7 @@ export const useGoalsStore = defineStore('goals', {
       if (index !== -1) {
         this.goals.splice(index, 1)
       }
+      this.allGoals = this.allGoals.filter((g) => +g.id !== +goalId)
       return
     },
   },

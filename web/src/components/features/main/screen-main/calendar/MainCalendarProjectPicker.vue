@@ -22,12 +22,14 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMainCalendarPlanProject } from '@/composables/useCalendarRouteState'
-import { useProjectOptions } from '@/composables/useProjectOptions'
+import { useMainCalendarAllOrganizations } from '@/composables/useMainCalendarAllOrganizations'
+import { useGroupedProjectOptions, useProjectOptions } from '@/composables/useProjectOptions'
 import ProjectMarkerIcon from '@/components/features/projects/parts/ProjectMarkerIcon.vue'
 
 const { t } = useI18n()
 const planProject = useMainCalendarPlanProject()
-const projectItems = useProjectOptions()
+const allOrganizations = useMainCalendarAllOrganizations()
+const projectItems = useGroupedProjectOptions(useProjectOptions({ allOrganizations }))
 
 const picked = computed<number | undefined>({
   get: () => planProject.value ?? undefined,

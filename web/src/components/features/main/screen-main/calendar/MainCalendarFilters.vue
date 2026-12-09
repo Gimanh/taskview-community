@@ -18,6 +18,14 @@
     </template>
   </USelectMenu>
   <UCheckbox
+    v-if="hasSeveralOrganizations"
+    v-model="allOrganizations"
+    size="sm"
+    :label="t('calendar.main.allOrganizations')"
+    :ui="{ root: 'items-center shrink-0', label: 'whitespace-nowrap' }"
+    data-testid="main-calendar-all-organizations"
+  />
+  <UCheckbox
     v-model="hideWeekends"
     size="sm"
     :label="t('filters.hideWeekends')"
@@ -38,12 +46,18 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMainCalendarFilters } from '@/composables/useCalendarRouteState'
-import { useProjectOptions } from '@/composables/useProjectOptions'
+import { useMainCalendarAllOrganizations } from '@/composables/useMainCalendarAllOrganizations'
+import { useGroupedProjectOptions, useProjectOptions } from '@/composables/useProjectOptions'
+import { useOrganizationStore } from '@/stores/organization.store'
 import ProjectMarkerIcon from '@/components/features/projects/parts/ProjectMarkerIcon.vue'
 
 const { t } = useI18n()
+const orgStore = useOrganizationStore()
 const { projects, hideWeekends, isFiltered, reset } = useMainCalendarFilters()
-const projectItems = useProjectOptions()
+const allOrganizations = useMainCalendarAllOrganizations()
+const hasSeveralOrganizations = computed(() => orgStore.organizations.length > 1)
+const projectItems = useGroupedProjectOptions(useProjectOptions({ allOrganizations }))
 </script>

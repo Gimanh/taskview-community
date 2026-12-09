@@ -37,6 +37,6 @@ const goalsStore = useGoalsStore()
 const { isOwnInbox } = useInbox()
 const { projectRoute } = useProjectRoute()
 
-const project = computed(() => goalsStore.goalMap.get(props.goalId) ?? null)
+const project = computed(() => goalsStore.anyGoalMap.get(props.goalId) ?? null)
 const color = computed(() => (project.value && !isOwnInbox(project.value) ? projectColor(project.value) : null))
 </script>
