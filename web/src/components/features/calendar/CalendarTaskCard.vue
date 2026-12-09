@@ -162,7 +162,7 @@ const { t, locale } = useI18n()
 const collaborationStore = useCollaborationStore()
 // The task's own project decides what is shown: the main screen calendar mixes projects
 const goalsStore = useGoalsStore()
-const goal = computed(() => goalsStore.goalMap.get(props.task.goalId) ?? null)
+const goal = computed(() => goalsStore.anyGoalMap.get(props.task.goalId) ?? null)
 const { canViewAssignedUsersToTask, canViewTaskSubtasks } = useGoalPermissionsFor(goal)
 const { taskColor } = useCalendarTaskColor()
 const { timeText } = useCalendarTimeText()

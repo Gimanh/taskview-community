@@ -14,7 +14,7 @@ const _useTaskActions = () => {
   const isDeleteDialogOpen = ref(false)
 
   function canDelete(task: Task) {
-    return !!goalsStore.goalMap.get(task.goalId)?.permissions[AllGoalPermissions.TASK_CAN_DELETE]
+    return !!goalsStore.anyGoalMap.get(task.goalId)?.permissions[AllGoalPermissions.TASK_CAN_DELETE]
   }
 
   // Subtasks move only together with their parent task

@@ -96,12 +96,17 @@ const preview = ref<TaskResponseMovePreview | null>(null)
 const previewLoading = ref(false)
 const moving = ref(false)
 
-const sourceGoal = computed(() => (props.task ? goalsStore.goalMap.get(props.task.goalId) : undefined))
+const sourceGoal = computed(() => (props.task ? goalsStore.anyGoalMap.get(props.task.goalId) : undefined))
 
-const targets = useProjectOptions((project) =>
-  project.id !== props.task?.goalId
-  && project.organizationId === sourceGoal.value?.organizationId
-  && !!project.permissions[AllGoalPermissions.COMPONENT_CAN_ADD_TASKS])
+// The task may come from another organization than the open one, e.g. on the calendar of all organizations:
+// it moves only within its own organization
+const targets = useProjectOptions({
+  allOrganizations: true,
+  filter: (project) =>
+    project.id !== props.task?.goalId
+    && project.organizationId === sourceGoal.value?.organizationId
+    && !!project.permissions[AllGoalPermissions.COMPONENT_CAN_ADD_TASKS],
+})
 
 watch(isOpen, (open) => {
   if (open) return

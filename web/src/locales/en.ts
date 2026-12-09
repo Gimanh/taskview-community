@@ -344,6 +344,7 @@ export default {
       pickProject: 'Project with undated tasks',
       allProjects: 'All projects',
       findProject: 'Find a project',
+      allOrganizations: 'All organizations',
     },
     subtasks: 'Subtasks: {count}',
     moveError: 'Couldn\'t save the new dates. The task is back where it was.',

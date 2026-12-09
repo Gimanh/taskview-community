@@ -27,6 +27,8 @@ const open = ref(false)
 
 const projectIds = computed(() => new Set(props.projects.map((project) => project.id)))
 
-const invitableProjects = useProjectOptions((project) =>
-  projectIds.value.has(project.id) && !project.isInbox && !!project.permissions[TvPermissions.GOAL_CAN_MANAGE_USERS])
+const invitableProjects = useProjectOptions({
+  filter: (project) =>
+    projectIds.value.has(project.id) && !project.isInbox && !!project.permissions[TvPermissions.GOAL_CAN_MANAGE_USERS],
+})
 </script>

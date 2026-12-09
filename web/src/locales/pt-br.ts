@@ -343,6 +343,7 @@ export default {
       pickProject: 'Projeto com tarefas sem data',
       allProjects: 'Todos os projetos',
       findProject: 'Encontrar um projeto',
+      allOrganizations: 'Todas as organizações',
     },
     subtasks: 'Subtarefas: {count}',
     moveError: 'Não foi possível salvar as novas datas. A tarefa voltou ao lugar.',

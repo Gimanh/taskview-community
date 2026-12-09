@@ -330,6 +330,7 @@ export default {
       pickProject: 'Proyecto con tareas sin fecha',
       allProjects: 'Todos los proyectos',
       findProject: 'Buscar un proyecto',
+      allOrganizations: 'Todas las organizaciones',
     },
     subtasks: 'Subtareas: {count}',
     moveError: 'No se pudieron guardar las fechas nuevas. La tarea volvió a su lugar.',

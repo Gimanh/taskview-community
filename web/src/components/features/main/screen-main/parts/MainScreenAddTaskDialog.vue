@@ -35,7 +35,7 @@
         <UFormField :label="t('projects.project')">
           <USelectMenu
             v-model="selectedGoalId"
-            :items="goalOptions"
+            :items="goalItems"
             :placeholder="t('projects.selectProject')"
             :search-input="false"
             size="xl"
@@ -150,7 +150,7 @@ import { $ls, $tvApi } from '@/plugins/axios'
 import { useTaskView } from '@/composables/useTaskView'
 import { useInbox } from '@/composables/useInbox'
 import { useWeekStart } from '@/composables/useWeekStart'
-import { useProjectOptions } from '@/composables/useProjectOptions'
+import { useGroupedProjectOptions, useProjectOptions } from '@/composables/useProjectOptions'
 import { calendarSpanLabel, spanTaskDates, type CalendarSpan } from '@/helpers/taskCalendarDates'
 import { goalHasPermission } from '@/composables/useGoalPermissions'
 import ProjectMarkerIcon from '@/components/features/projects/parts/ProjectMarkerIcon.vue'
@@ -175,6 +175,8 @@ const props = withDefaults(defineProps<{
   defaultDeadline?: Date
   /** days or a time range picked on the calendar: the task gets exactly these dates and times */
   span?: CalendarSpan
+  /** offer the projects of every organization, e.g. on the calendar that shows them all */
+  allOrganizations?: boolean
 }>(), {
   title: '',
   disabled: false,
@@ -186,6 +188,7 @@ const props = withDefaults(defineProps<{
   emptyDeadline: false,
   defaultDeadline: undefined,
   span: undefined,
+  allOrganizations: false,
 })
 
 const emit = defineEmits<{
@@ -203,6 +206,7 @@ const kanbanStore = useKanbanStore()
 const graphStore = useGraphStore()
 const { isMobile } = useTaskView()
 const { inbox } = useInbox()
+const offeredGoals = computed(() => (props.allOrganizations ? [...goalsStore.anyGoalMap.values()] : goalsStore.goals))
 
 const descriptionInput = useTemplateRef('descriptionInput')
 
@@ -243,7 +247,7 @@ watch(model, async (isOpen) => {
     }
 
     const defaultGoal = props.defaultGoalId
-      ? goalsStore.goals.find(g => !g.archive && g.id === props.defaultGoalId)
+      ? offeredGoals.value.find(g => !g.archive && g.id === props.defaultGoalId)
       : undefined
     if (defaultGoal) {
       selectedGoalId.value = defaultGoal.id
@@ -254,7 +258,7 @@ watch(model, async (isOpen) => {
     // Inbox — that's exactly what it's for.
     const saved = await $ls.getValue(LAST_SELECTED_PROJECT_KEY)
     const savedId = saved ? Number(saved) : undefined
-    const savedGoal = savedId ? goalsStore.goals.find(g => !g.archive && g.id === savedId) : undefined
+    const savedGoal = savedId ? offeredGoals.value.find(g => !g.archive && g.id === savedId) : undefined
 
     selectedGoalId.value = savedGoal ? savedGoal.id : inbox.value?.id
   } else {
@@ -265,12 +269,13 @@ watch(model, async (isOpen) => {
   }
 })
 
-const goalOptions = useProjectOptions()
+const goalOptions = useProjectOptions({ allOrganizations: () => props.allOrganizations })
+const goalItems = useGroupedProjectOptions(goalOptions)
 
 const selectedGoal = computed(() => goalOptions.value.find(o => o.value === selectedGoalId.value) ?? null)
 
 const canSetDeadline = computed(() =>
-  goalHasPermission(goalsStore.goalMap.get(selectedGoalId.value ?? 0), 'TASK_CAN_EDIT_DEADLINE'),
+  goalHasPermission(goalsStore.anyGoalMap.get(selectedGoalId.value ?? 0), 'TASK_CAN_EDIT_DEADLINE'),
 )
 
 const formattedDeadline = computed(() => {
