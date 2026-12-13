@@ -85,6 +85,17 @@
             :subtasks="task.subtasks"
           />
 
+          <UBadge
+            v-if="task.matchedSubtaskIds?.length"
+            :label="t('tasks.subtaskMatched')"
+            icon="i-lucide-search"
+            color="primary"
+            :ui="{ base: 'rounded-md', leadingIcon: 'size-3' }"
+            variant="subtle"
+            size="md"
+            data-testid="task-subtask-matched-badge"
+          />
+
           <!-- Attached files -->
           <UBadge
             v-if="task.filesCount"

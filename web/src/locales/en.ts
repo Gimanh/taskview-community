@@ -220,6 +220,7 @@ export default {
     searchIncludeCompleted: 'Include completed',
     searchCompleted: 'Completed',
     searchMoreDecisions: 'More decisions: {count}',
+    searchSubtaskOf: 'Subtask of {parent}',
   },
   motivationToday: [
     'Great day for productivity!',
@@ -722,6 +723,7 @@ export default {
     addTag: 'Add tag',
     subtasks: 'Subtasks',
     addSubtask: 'Add subtask',
+    subtaskMatched: 'Subtask matched',
     subtasksProgress: 'Subtasks: {done} of {total} done',
     notFound: 'Task not found',
     copyId: 'Copy task ID',

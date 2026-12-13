@@ -206,6 +206,7 @@ export default {
     searchIncludeCompleted: 'Auch erledigte',
     searchCompleted: 'Erledigt',
     searchMoreDecisions: 'Weitere Entscheidungen: {count}',
+    searchSubtaskOf: 'Unteraufgabe von {parent}',
   },
   motivationToday: [
     'Ein toller Tag für Produktivität!',
@@ -708,6 +709,7 @@ export default {
     addTag: 'Tag hinzufügen',
     subtasks: 'Unteraufgaben',
     addSubtask: 'Unteraufgabe hinzufügen',
+    subtaskMatched: 'Treffer in Unteraufgabe',
     subtasksProgress: 'Unteraufgaben: {done} von {total} erledigt',
     notFound: 'Aufgabe nicht gefunden',
     copyId: 'Aufgaben-ID kopieren',

@@ -206,6 +206,7 @@ export default {
     searchIncludeCompleted: 'Incluir completadas',
     searchCompleted: 'Completada',
     searchMoreDecisions: 'Más decisiones: {count}',
+    searchSubtaskOf: 'Subtarea de {parent}',
   },
   motivationToday: [
     '¡Gran día para la productividad!',
@@ -708,6 +709,7 @@ export default {
     addTag: 'Añadir etiqueta',
     subtasks: 'Subtareas',
     addSubtask: 'Añadir subtarea',
+    subtaskMatched: 'Coincidencia en subtarea',
     subtasksProgress: 'Subtareas: {done} de {total} completadas',
     notFound: 'Tarea no encontrada',
     copyId: 'Copiar ID de la tarea',
