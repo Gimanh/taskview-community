@@ -33,6 +33,7 @@ const { COMPONENT_CAN_WATCH_CONTENT, TASKS_CAN_WATCH_SUBTASKS } = GoalPermission
 
 const parentText = `release plan ${RUN}`;
 const subtaskText = `checklist ${RUN}`;
+const nestedText = `deep note ${RUN}`;
 
 let server: http.Server;
 let owner: Auth;
@@ -41,6 +42,7 @@ let watcher: Auth;
 let goalId = 0;
 let parentId = 0;
 let subtaskId = 0;
+let nestedId = 0;
 let permissionIds = new Map<string, number>();
 const userIds: number[] = [];
 let memberSeq = 0;
@@ -122,6 +124,7 @@ describe('Subtask search', () => {
 
         parentId = await createTask(parentText);
         subtaskId = await createTask(subtaskText, parentId);
+        nestedId = await createTask(nestedText, subtaskId);
         reader = await addMember('reader', [COMPONENT_CAN_WATCH_CONTENT]);
         watcher = await addMember('watcher', [COMPONENT_CAN_WATCH_CONTENT, TASKS_CAN_WATCH_SUBTASKS]);
     }, 30000);
@@ -148,6 +151,11 @@ describe('Subtask search', () => {
             expect(top.parent).toBeNull();
         });
 
+        it('finds a nested subtask and names its direct parent', async () => {
+            const found = await searchAll(nestedText);
+            expect(found.map((task) => [task.id, task.parent])).toEqual([[nestedId, { id: subtaskId, description: subtaskText }]]);
+        });
+
         it('finds a subtask by its id', async () => {
             expect((await searchAll(`#${subtaskId}`)).map((task) => task.id)).toEqual([subtaskId]);
         });
@@ -155,6 +163,7 @@ describe('Subtask search', () => {
         it('keeps subtasks away from a member without task_can_watch_subtasks', async () => {
             expect(await searchAll(subtaskText, reader)).toEqual([]);
             expect(await searchAll(`#${subtaskId}`, reader)).toEqual([]);
+            expect(await searchAll(nestedText, reader)).toEqual([]);
             expect((await searchAll(`#${parentId}`, reader)).map((task) => task.id)).toEqual([parentId]);
         });
 
@@ -175,8 +184,14 @@ describe('Subtask search', () => {
             expect(byParent.map((task) => [task.id, task.matchedSubtaskIds])).toEqual([[parentId, []]]);
         });
 
+        it('returns the top task of a nested match with the subtasks on the way to it', async () => {
+            const found = await searchList(nestedText);
+            expect(found.map((task) => [task.id, task.matchedSubtaskIds])).toEqual([[parentId, [subtaskId, nestedId]]]);
+        });
+
         it('matches only the task itself for a member without task_can_watch_subtasks', async () => {
             expect(await searchList(subtaskText, reader)).toEqual([]);
+            expect(await searchList(nestedText, reader)).toEqual([]);
             const byParent = await searchList(parentText, reader);
             expect(byParent.map((task) => [task.id, task.matchedSubtaskIds])).toEqual([[parentId, []]]);
         });

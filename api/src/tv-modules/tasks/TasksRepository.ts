@@ -1,5 +1,4 @@
 import { and, asc, desc, eq, exists, gt, ilike, inArray, isNotNull, isNull, lt, notExists, or, sql } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
 import type { TasksSchemaTypeForSelect } from 'taskview-db-schemas';
 import { GoalsListSchema, GoalsSchema, TasksAssigneeSchema, TasksSchema, TasksStatusesSchema, TasksToTagsSchema } from 'taskview-db-schemas';
 import { FetchTasksQueryBuilder } from '../../core/FetchTasksQueryBuilder';
@@ -39,8 +38,6 @@ import {
     type TasksArgToggleTaskUsers,
 } from './tasks.server.types';
 import type { KanbanArgFilters } from '../kanban/types';
-
-const Subtasks = alias(TasksSchema, 'subtasks');
 
 export class TasksRepository {
     private readonly db: Database;
@@ -308,20 +305,33 @@ export class TasksRepository {
     }
 
     async fetchMatchingSubtaskIds(taskIds: number[], searchText: string): Promise<Map<number, number[]>> {
-        const byParent = new Map<number, number[]>();
-        if (taskIds.length === 0) return byParent;
-        const rows = await callWithCatch(() =>
-            this.db.dbDrizzle
-                .select({ id: TasksSchema.id, parentId: TasksSchema.parentId })
-                .from(TasksSchema)
-                .where(and(inArray(TasksSchema.parentId, taskIds), ilike(TasksSchema.description, `%${searchText}%`)))
-                .orderBy(asc(TasksSchema.id))
+        const byTask = new Map<number, number[]>();
+        if (taskIds.length === 0) return byTask;
+        const result = await callWithCatch(() =>
+            this.db.dbDrizzle.execute<{ id: number; parent_id: number; matches: boolean }>(sql`
+                WITH RECURSIVE tree AS (
+                    SELECT id, parent_id, description FROM tasks.tasks
+                    WHERE parent_id IN (${sql.join(taskIds.map((id) => sql`${id}`), sql`, `)})
+                    UNION
+                    SELECT child.id, child.parent_id, child.description FROM tasks.tasks child JOIN tree ON child.parent_id = tree.id
+                )
+                SELECT id, parent_id, description ILIKE ${`%${searchText}%`} AS matches FROM tree
+            `)
         );
-        for (const row of rows ?? []) {
-            if (row.parentId === null) continue;
-            byParent.set(row.parentId, [...(byParent.get(row.parentId) ?? []), row.id]);
+        const rows = result?.rows ?? [];
+        const parentOf = new Map(rows.map((row) => [row.id, row.parent_id]));
+        const roots = new Set(taskIds);
+
+        for (const row of rows.filter((candidate) => candidate.matches)) {
+            const path: number[] = [];
+            let id = row.id;
+            while (!roots.has(id)) {
+                path.push(id);
+                id = parentOf.get(id) as number;
+            }
+            byTask.set(id, [...new Set([...(byTask.get(id) ?? []), ...path])].sort((a, b) => a - b));
         }
-        return byParent;
+        return byTask;
     }
 
     async moveTask(taskId: number, goalListId: number | null): Promise<boolean> {
@@ -680,12 +690,15 @@ export class TasksRepository {
         if (data.searchText) {
             const pattern = `%${data.searchText}%`;
             const inTitle = ilike(TasksSchema.description, pattern);
-            const inSubtask = exists(
-                this.db.dbDrizzle
-                    .select({ one: sql`1` })
-                    .from(Subtasks)
-                    .where(and(eq(Subtasks.parentId, TasksSchema.id), ilike(Subtasks.description, pattern)))
-            );
+            const inSubtask = sql`${TasksSchema.id} IN (
+                WITH RECURSIVE matched AS (
+                    SELECT id, parent_id FROM tasks.tasks
+                    WHERE goal_id = ${data.goalId} AND parent_id IS NOT NULL AND description ILIKE ${pattern}
+                    UNION
+                    SELECT parent.id, parent.parent_id FROM tasks.tasks parent JOIN matched ON parent.id = matched.parent_id
+                )
+                SELECT id FROM matched WHERE parent_id IS NULL
+            )`;
             conditions.push(searchSubtasks ? or(inTitle, inSubtask)! : inTitle);
         }
 
