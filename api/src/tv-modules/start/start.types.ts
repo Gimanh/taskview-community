@@ -61,6 +61,7 @@ export type SearchTaskArgs = {
     description: string;
     goalsIds: number[];
     decisionGoalIds: number[];
+    subtaskGoalIds: number[];
     includeCompleted: boolean;
     limit: number;
 };
@@ -74,6 +75,11 @@ export type SearchTaskDecisionRow = SearchTaskDecision & {
     taskId: number;
 };
 
+export type SearchTaskParent = {
+    id: number;
+    description: string;
+};
+
 export type SearchTaskResult = TasksSchemaTypeForSelect & {
     tags: number[];
     assignedUsers: number[];
@@ -81,6 +87,7 @@ export type SearchTaskResult = TasksSchemaTypeForSelect & {
     subtasks: SearchTaskResult[];
     decisions: SearchTaskDecision[];
     decisionsTotal: number;
+    parent: SearchTaskParent | null;
 };
 
 export type AttachSearchDecisionsArgs = {

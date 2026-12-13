@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, exists, gt, ilike, inArray, isNotNull, isNull, lt, notExists, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { TasksSchemaTypeForSelect } from 'taskview-db-schemas';
 import { GoalsListSchema, GoalsSchema, TasksAssigneeSchema, TasksSchema, TasksStatusesSchema, TasksToTagsSchema } from 'taskview-db-schemas';
 import { FetchTasksQueryBuilder } from '../../core/FetchTasksQueryBuilder';
@@ -38,6 +39,8 @@ import {
     type TasksArgToggleTaskUsers,
 } from './tasks.server.types';
 import type { KanbanArgFilters } from '../kanban/types';
+
+const Subtasks = alias(TasksSchema, 'subtasks');
 
 export class TasksRepository {
     private readonly db: Database;
@@ -300,6 +303,23 @@ export class TasksRepository {
             const siblings = byParent.get(row.parentId);
             if (siblings) siblings.push(row);
             else byParent.set(row.parentId, [row]);
+        }
+        return byParent;
+    }
+
+    async fetchMatchingSubtaskIds(taskIds: number[], searchText: string): Promise<Map<number, number[]>> {
+        const byParent = new Map<number, number[]>();
+        if (taskIds.length === 0) return byParent;
+        const rows = await callWithCatch(() =>
+            this.db.dbDrizzle
+                .select({ id: TasksSchema.id, parentId: TasksSchema.parentId })
+                .from(TasksSchema)
+                .where(and(inArray(TasksSchema.parentId, taskIds), ilike(TasksSchema.description, `%${searchText}%`)))
+                .orderBy(asc(TasksSchema.id))
+        );
+        for (const row of rows ?? []) {
+            if (row.parentId === null) continue;
+            byParent.set(row.parentId, [...(byParent.get(row.parentId) ?? []), row.id]);
         }
         return byParent;
     }
@@ -615,7 +635,7 @@ export class TasksRepository {
         return result?.[0] ?? null;
     }
 
-    async fetch(data: TaskArgFetchTasksNew): Promise<TasksSchemaTypeForSelect[]> {
+    async fetch(data: TaskArgFetchTasksNew, searchSubtasks = false): Promise<TasksSchemaTypeForSelect[]> {
         const now = performance.now();
 
         const unlimited = data.unlimited ?? false;
@@ -658,7 +678,15 @@ export class TasksRepository {
 
         // search
         if (data.searchText) {
-            conditions.push(ilike(TasksSchema.description, `%${data.searchText}%`));
+            const pattern = `%${data.searchText}%`;
+            const inTitle = ilike(TasksSchema.description, pattern);
+            const inSubtask = exists(
+                this.db.dbDrizzle
+                    .select({ one: sql`1` })
+                    .from(Subtasks)
+                    .where(and(eq(Subtasks.parentId, TasksSchema.id), ilike(Subtasks.description, pattern)))
+            );
+            conditions.push(searchSubtasks ? or(inTitle, inSubtask)! : inTitle);
         }
 
         // complete
