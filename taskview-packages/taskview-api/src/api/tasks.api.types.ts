@@ -44,6 +44,7 @@ export interface Task extends TaskBase {
     historyId: null | number;
     assignedUsers: number[];
     filesCount?: number;
+    matchedSubtaskIds?: number[];
 };
 
 // we can not update defined fields

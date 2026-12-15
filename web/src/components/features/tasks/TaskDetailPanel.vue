@@ -60,6 +60,7 @@
             :parent-task-id="task.id"
             :goal-id="task.goalId"
             :subtasks="task.subtasks"
+            :highlighted-ids="matchedSubtaskIds"
             :class="[colClass(fieldId), 'pl-10']"
           />
           <TaskFiles
@@ -265,6 +266,7 @@ function colClass(id: string): string {
 }
 const panelRef = ref<HTMLElement | null>(null)
 const task = computed(() => tasksStore.selectedTask ?? null)
+const matchedSubtaskIds = computed(() => tasksStore.tasks.flatMap((listed) => listed.matchedSubtaskIds ?? []))
 const projectId = computed(() => task.value?.goalId ?? 0)
 const titleValue = ref(task.value?.description ?? '')
 let lastTaskId: number | null = task.value?.id ?? null

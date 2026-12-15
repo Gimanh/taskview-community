@@ -76,9 +76,15 @@ export type BaseScreenSearchDecision = {
   text: string
 }
 
+export type BaseScreenSearchParent = {
+  id: number
+  description: string
+}
+
 export type BaseScreenSearchTask = TaskItem & {
   decisions: BaseScreenSearchDecision[]
   decisionsTotal: number
+  parent: BaseScreenSearchParent | null
 }
 
 export type BaseScreenSearchResponse = BaseScreenSearchTask[];

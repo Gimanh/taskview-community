@@ -304,6 +304,36 @@ export class TasksRepository {
         return byParent;
     }
 
+    async fetchMatchingSubtaskIds(taskIds: number[], searchText: string): Promise<Map<number, number[]>> {
+        const byTask = new Map<number, number[]>();
+        if (taskIds.length === 0) return byTask;
+        const result = await callWithCatch(() =>
+            this.db.dbDrizzle.execute<{ id: number; parent_id: number; matches: boolean }>(sql`
+                WITH RECURSIVE tree AS (
+                    SELECT id, parent_id, description FROM tasks.tasks
+                    WHERE parent_id IN (${sql.join(taskIds.map((id) => sql`${id}`), sql`, `)})
+                    UNION
+                    SELECT child.id, child.parent_id, child.description FROM tasks.tasks child JOIN tree ON child.parent_id = tree.id
+                )
+                SELECT id, parent_id, description ILIKE ${`%${searchText}%`} AS matches FROM tree
+            `)
+        );
+        const rows = result?.rows ?? [];
+        const parentOf = new Map(rows.map((row) => [row.id, row.parent_id]));
+        const roots = new Set(taskIds);
+
+        for (const row of rows.filter((candidate) => candidate.matches)) {
+            const path: number[] = [];
+            let id = row.id;
+            while (!roots.has(id)) {
+                path.push(id);
+                id = parentOf.get(id) as number;
+            }
+            byTask.set(id, [...new Set([...(byTask.get(id) ?? []), ...path])].sort((a, b) => a - b));
+        }
+        return byTask;
+    }
+
     async moveTask(taskId: number, goalListId: number | null): Promise<boolean> {
         const queryData = updateQuery({
             table: 'tasks.tasks',
@@ -615,7 +645,7 @@ export class TasksRepository {
         return result?.[0] ?? null;
     }
 
-    async fetch(data: TaskArgFetchTasksNew): Promise<TasksSchemaTypeForSelect[]> {
+    async fetch(data: TaskArgFetchTasksNew, searchSubtasks = false): Promise<TasksSchemaTypeForSelect[]> {
         const now = performance.now();
 
         const unlimited = data.unlimited ?? false;
@@ -658,7 +688,18 @@ export class TasksRepository {
 
         // search
         if (data.searchText) {
-            conditions.push(ilike(TasksSchema.description, `%${data.searchText}%`));
+            const pattern = `%${data.searchText}%`;
+            const inTitle = ilike(TasksSchema.description, pattern);
+            const inSubtask = sql`${TasksSchema.id} IN (
+                WITH RECURSIVE matched AS (
+                    SELECT id, parent_id FROM tasks.tasks
+                    WHERE goal_id = ${data.goalId} AND parent_id IS NOT NULL AND description ILIKE ${pattern}
+                    UNION
+                    SELECT parent.id, parent.parent_id FROM tasks.tasks parent JOIN matched ON parent.id = matched.parent_id
+                )
+                SELECT id FROM matched WHERE parent_id IS NULL
+            )`;
+            conditions.push(searchSubtasks ? or(inTitle, inSubtask)! : inTitle);
         }
 
         // complete

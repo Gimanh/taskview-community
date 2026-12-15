@@ -220,6 +220,7 @@ export default {
     searchIncludeCompleted: 'Включая завершённые',
     searchCompleted: 'Завершена',
     searchMoreDecisions: 'Ещё решений: {count}',
+    searchSubtaskOf: 'Подзадача: {parent}',
   },
   motivationToday: [
     'Отличный день для продуктивности!',
@@ -688,6 +689,7 @@ export default {
     addTag: 'Добавить тег',
     subtasks: 'Подзадачи',
     addSubtask: 'Добавить подзадачу',
+    subtaskMatched: 'Найдено в подзадаче',
     subtasksProgress: 'Подзадачи: выполнено {done} из {total}',
     notFound: 'Задача не найдена',
     copyId: 'Скопировать ID задачи',

@@ -17,6 +17,7 @@ import type {
     FetchTasksInPeriodArgs,
     SearchTaskArgs,
     SearchTaskDecisionRow,
+    SearchTaskParent,
     SearchTaskResult,
     StartDashboardAssignee,
     StartDashboardAttentionCandidate,
@@ -592,15 +593,15 @@ export class StartRepository {
             ? eq(TasksSchema.id, Number(idMatch[1]))
             : and(
                 args.includeCompleted ? undefined : eq(TasksSchema.complete, false),
-                isNull(TasksSchema.parentId),
                 this.textCondition(args),
             );
+        const visibleLevel = or(isNull(TasksSchema.parentId), inArray(TasksSchema.goalId, args.subtaskGoalIds));
 
         const result = await callWithCatch(() =>
             this.db.dbDrizzle
                 .select()
                 .from(TasksSchema)
-                .where(and(inArray(TasksSchema.goalId, args.goalsIds), searchCondition))
+                .where(and(inArray(TasksSchema.goalId, args.goalsIds), visibleLevel, searchCondition))
                 .orderBy(asc(TasksSchema.complete), desc(TasksSchema.dateComplete), desc(TasksSchema.id))
                 .limit(args.limit)
         );
@@ -608,6 +609,8 @@ export class StartRepository {
         if (!result) {
             return [];
         }
+
+        const parents = await this.fetchSearchParents(result);
 
         return result.map((task) => ({
             ...task,
@@ -617,7 +620,18 @@ export class StartRepository {
             subtasks: [],
             decisions: [],
             decisionsTotal: 0,
+            parent: task.parentId === null ? null : (parents.get(task.parentId) ?? null),
         }));
+    }
+
+    private async fetchSearchParents(tasks: TasksSchemaTypeForSelect[]): Promise<Map<number, SearchTaskParent>> {
+        const parentIds = [...new Set(tasks.flatMap((task) => (task.parentId === null ? [] : [task.parentId])))];
+        if (parentIds.length === 0) return new Map();
+        const rows = await this.db.dbDrizzle
+            .select({ id: TasksSchema.id, description: TasksSchema.description })
+            .from(TasksSchema)
+            .where(inArray(TasksSchema.id, parentIds));
+        return new Map(rows.map((row) => [row.id, { id: row.id, description: row.description ?? '' }]));
     }
 
     async fetchTaskDecisions(taskIds: number[]): Promise<SearchTaskDecisionRow[]> {

@@ -219,6 +219,7 @@ export default {
     searchIncludeCompleted: 'Incluir concluídas',
     searchCompleted: 'Concluída',
     searchMoreDecisions: 'Mais decisões: {count}',
+    searchSubtaskOf: 'Subtarefa de {parent}',
   },
   motivationToday: [
     'Ótimo dia para produtividade!',
@@ -721,6 +722,7 @@ export default {
     addTag: 'Adicionar tag',
     subtasks: 'Subtarefas',
     addSubtask: 'Adicionar subtarefa',
+    subtaskMatched: 'Correspondência em subtarefa',
     subtasksProgress: 'Subtarefas: {done} de {total} concluídas',
     notFound: 'Tarefa não encontrada',
     copyId: 'Copiar ID da tarefa',

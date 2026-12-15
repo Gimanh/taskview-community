@@ -7,7 +7,16 @@
       :to="taskRoute"
       class="flex items-center gap-2 w-full text-base text-start px-4 py-2"
     >
-      <span class="min-w-0 flex-1">{{ task.description }}</span>
+      <span class="min-w-0 flex-1">
+        {{ task.description }}
+        <span
+          v-if="task.parent"
+          class="block text-xs text-muted truncate"
+          data-testid="search-task-parent"
+        >
+          {{ t('admin.searchSubtaskOf', { parent: task.parent.description }) }}
+        </span>
+      </span>
       <UBadge
         v-if="task.complete"
         color="neutral"

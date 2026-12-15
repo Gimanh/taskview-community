@@ -35,6 +35,7 @@
         :key="subtask.id"
         :ref="(el: any) => setItemRef(subtask.id, el)"
         :subtask="subtask"
+        :highlighted="highlightedIds?.includes(subtask.id)"
         @update:description="(value) => saveDescription(subtask, value)"
         @update:complete="toggleSubtaskComplete(subtask)"
         @delete="deleteSubtask(subtask)"
@@ -74,6 +75,7 @@ const props = defineProps<{
   parentTaskId: number
   goalId: number
   subtasks: Task[]
+  highlightedIds?: number[]
 }>()
 
 const { t } = useI18n()

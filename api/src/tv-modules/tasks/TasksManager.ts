@@ -311,9 +311,17 @@ export class TasksManager {
     }
 
     async fetchTasksNew(data: TaskArgFetchTasksNew) {
-        const tasks = await this.repository.fetch(await this.withVisibleCriteria(data));
+        const checker = await this.user.permissionsFetcher.getCheckerForGoal(data.goalId);
+        const searchSubtasks = !!data.searchText && checker.hasPermissions(GoalPermissions.TASKS_CAN_WATCH_SUBTASKS);
+        const tasks = await this.repository.fetch(await this.withVisibleCriteria(data), searchSubtasks);
         if (!tasks) return [];
-        return await this.extendTasksWithTagsAndAssignees(tasks);
+        const extended = await this.extendTasksWithTagsAndAssignees(tasks);
+        if (!data.searchText) return extended;
+
+        const matched = searchSubtasks
+            ? await this.repository.fetchMatchingSubtaskIds(tasks.map((task) => task.id), data.searchText)
+            : new Map<number, number[]>();
+        return extended.map((task) => ({ ...task, matchedSubtaskIds: matched.get(task.id) ?? [] }));
     }
 
     // Filtering or sorting by a field the user can't see would reveal its values, so those criteria are dropped

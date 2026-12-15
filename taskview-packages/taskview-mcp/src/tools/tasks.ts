@@ -37,7 +37,8 @@ export function registerTasksTools({ server, api, taskUrls }: RegisterTasksTools
         componentId: z.coerce.number().optional().describe('List (component) ID to filter by'),
         page: z.coerce.number().optional().default(0).describe('Page number (0-based, default: 0)'),
         showCompleted: z.boolean().optional().default(false).describe('Include completed tasks'),
-        searchText: z.string().optional().describe('Search text to filter tasks'),
+        searchText: z.string().optional()
+          .describe('Search text to filter tasks. A task is also returned when a subtask matches; see matchedSubtaskIds'),
         sortBy: z.enum(['date', 'priority']).optional().default('date')
           .describe('Sort field: "date" (creation order) or "priority"'),
         descending: z.boolean().optional().default(false)

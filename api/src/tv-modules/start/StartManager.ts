@@ -76,10 +76,12 @@ export class StartManager {
         const goalIds = access.goalIdsWith(GoalPermissions.COMPONENT_CAN_WATCH_CONTENT);
         const commentGoalIds = new Set(access.goalIdsWith(GoalPermissions.COMMENT_CAN_VIEW));
         const decisionGoalIds = goalIds.filter((id) => commentGoalIds.has(id));
+        const subtaskGoalIds = new Set(access.goalIdsWith(GoalPermissions.TASKS_CAN_WATCH_SUBTASKS));
         const tasks = await this.repository.searchTask({
             description,
             goalsIds: goalIds,
             decisionGoalIds,
+            subtaskGoalIds: goalIds.filter((id) => subtaskGoalIds.has(id)),
             includeCompleted: args.includeCompleted,
             limit: SEARCH_TASK_LIMIT,
         });

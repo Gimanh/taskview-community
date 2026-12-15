@@ -8,7 +8,7 @@
       v-model="localDescription"
       type="text"
       class="flex-1 text-sm border-none outline-none focus:ring-0 p-1 rounded-14 hover:bg-muted/10 focus:bg-muted/10 shadow-sm dark:bg-tv-ui-bg-elevated!"
-      :class="{ 'text-muted': subtask.complete }"
+      :class="{ 'text-muted': subtask.complete, 'ring-1 ring-primary': highlighted }"
       :rows="1"
       :autoresize="true"
       :ui="{ base: 'rounded-xl' }"
@@ -47,6 +47,7 @@ import type { Task } from 'taskview-api'
 
 const props = defineProps<{
   subtask: Task
+  highlighted?: boolean
 }>()
 
 const emit = defineEmits<{
