@@ -99,6 +99,16 @@ export const TaskArkTypeFetchTasksNew = type({
 
 export type TaskArgFetchTasksNew = typeof TaskArkTypeFetchTasksNew.infer;
 
+export type TasksFetchArgs = {
+    criteria: TaskArgFetchTasksNew;
+    searchSubtasks: boolean;
+};
+
+export type TasksMatchingSubtaskIdsArgs = {
+    taskIds: number[];
+    searchText: string;
+};
+
 export type TaskArgUpdate = typeof TaskArkTypeUpdate.infer;
 
 // A list, kanban column or parent from another project would silently move the task there (a DB trigger derives

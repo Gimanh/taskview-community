@@ -189,6 +189,16 @@ describe('Subtask search', () => {
             expect(found.map((task) => [task.id, task.matchedSubtaskIds])).toEqual([[parentId, [subtaskId, nestedId]]]);
         });
 
+        it('takes % and _ in the search text literally', async () => {
+            const topId = await createTask(`pricing ${RUN}`);
+            const percentId = await createTask(`discount 5%off ${RUN}`, topId);
+
+            const literal = await searchList(`5%off ${RUN}`);
+            expect(literal.map((task) => [task.id, task.matchedSubtaskIds])).toEqual([[topId, [percentId]]]);
+            expect(await searchList(`5_off ${RUN}`)).toEqual([]);
+            expect(await searchList(`pric_ng ${RUN}`)).toEqual([]);
+        });
+
         it('matches only the task itself for a member without task_can_watch_subtasks', async () => {
             expect(await searchList(subtaskText, reader)).toEqual([]);
             expect(await searchList(nestedText, reader)).toEqual([]);
