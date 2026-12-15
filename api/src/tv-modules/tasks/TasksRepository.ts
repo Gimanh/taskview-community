@@ -22,11 +22,13 @@ import {
 } from '../../types/tasks.types';
 import { logError } from '../../utils/api';
 import { updateQuery } from '../../utils/db-helper';
-import { callWithCatch, isNotNullable } from '../../utils/helpers';
+import { callWithCatch, escapeLike, isNotNullable } from '../../utils/helpers';
 import {
     type TaskArgDelete,
     type TaskArgFetchTasksNew,
     type TaskArgUpdate,
+    type TasksFetchArgs,
+    type TasksMatchingSubtaskIdsArgs,
     type TaskHistoryRestoreArgs,
     type TaskInsertArgs,
     type TaskTopPlaceArgs,
@@ -304,7 +306,8 @@ export class TasksRepository {
         return byParent;
     }
 
-    async fetchMatchingSubtaskIds(taskIds: number[], searchText: string): Promise<Map<number, number[]>> {
+    async fetchMatchingSubtaskIds(args: TasksMatchingSubtaskIdsArgs): Promise<Map<number, number[]>> {
+        const { taskIds, searchText } = args;
         const byTask = new Map<number, number[]>();
         if (taskIds.length === 0) return byTask;
         const result = await callWithCatch(() =>
@@ -315,7 +318,7 @@ export class TasksRepository {
                     UNION
                     SELECT child.id, child.parent_id, child.description FROM tasks.tasks child JOIN tree ON child.parent_id = tree.id
                 )
-                SELECT id, parent_id, description ILIKE ${`%${searchText}%`} AS matches FROM tree
+                SELECT id, parent_id, description ILIKE ${`%${escapeLike(searchText)}%`} AS matches FROM tree
             `)
         );
         const rows = result?.rows ?? [];
@@ -324,12 +327,13 @@ export class TasksRepository {
 
         for (const row of rows.filter((candidate) => candidate.matches)) {
             const path: number[] = [];
-            let id = row.id;
-            while (!roots.has(id)) {
+            let id: number | undefined = row.id;
+            while (id !== undefined && !roots.has(id)) {
                 path.push(id);
-                id = parentOf.get(id) as number;
+                id = parentOf.get(id);
             }
-            byTask.set(id, [...new Set([...(byTask.get(id) ?? []), ...path])].sort((a, b) => a - b));
+            if (id === undefined) continue;
+            byTask.set(id,[...new Set([...(byTask.get(id) ?? []), ...path])].sort((a, b) => a - b));
         }
         return byTask;
     }
@@ -645,7 +649,8 @@ export class TasksRepository {
         return result?.[0] ?? null;
     }
 
-    async fetch(data: TaskArgFetchTasksNew, searchSubtasks = false): Promise<TasksSchemaTypeForSelect[]> {
+    async fetch(args: TasksFetchArgs): Promise<TasksSchemaTypeForSelect[]> {
+        const { criteria: data, searchSubtasks } = args;
         const now = performance.now();
 
         const unlimited = data.unlimited ?? false;
@@ -688,7 +693,7 @@ export class TasksRepository {
 
         // search
         if (data.searchText) {
-            const pattern = `%${data.searchText}%`;
+            const pattern = `%${escapeLike(data.searchText)}%`;
             const inTitle = ilike(TasksSchema.description, pattern);
             const inSubtask = sql`${TasksSchema.id} IN (
                 WITH RECURSIVE matched AS (

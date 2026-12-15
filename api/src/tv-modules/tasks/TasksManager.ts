@@ -313,13 +313,13 @@ export class TasksManager {
     async fetchTasksNew(data: TaskArgFetchTasksNew) {
         const checker = await this.user.permissionsFetcher.getCheckerForGoal(data.goalId);
         const searchSubtasks = !!data.searchText && checker.hasPermissions(GoalPermissions.TASKS_CAN_WATCH_SUBTASKS);
-        const tasks = await this.repository.fetch(await this.withVisibleCriteria(data), searchSubtasks);
+        const tasks = await this.repository.fetch({ criteria: await this.withVisibleCriteria(data), searchSubtasks });
         if (!tasks) return [];
         const extended = await this.extendTasksWithTagsAndAssignees(tasks);
         if (!data.searchText) return extended;
 
         const matched = searchSubtasks
-            ? await this.repository.fetchMatchingSubtaskIds(tasks.map((task) => task.id), data.searchText)
+            ? await this.repository.fetchMatchingSubtaskIds({ taskIds: tasks.map((task) => task.id), searchText: data.searchText })
             : new Map<number, number[]>();
         return extended.map((task) => ({ ...task, matchedSubtaskIds: matched.get(task.id) ?? [] }));
     }
