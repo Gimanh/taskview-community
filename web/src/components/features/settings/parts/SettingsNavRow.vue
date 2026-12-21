@@ -1,6 +1,7 @@
 <template>
   <ULink
     :to="item.to"
+    :data-testid="`settings-row-${item.key}`"
     :href="item.href"
     :target="isExternal ? '_blank' : undefined"
     :rel="isExternal ? 'noopener noreferrer' : undefined"

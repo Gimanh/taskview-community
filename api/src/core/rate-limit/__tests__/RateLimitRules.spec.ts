@@ -166,4 +166,32 @@ describe('RateLimitRules', () => {
             expect(RateLimitRules.hasOwnAuth(request({ path }))).toBe(false);
         });
     });
+
+    describe('T-42 the path written to the log (SEC-25)', () => {
+        const token = `tvc_${'a1'.repeat(32)}`;
+        const redacted = '/module/calendar-feed/ics/:token';
+
+        it.each([
+            `/module/calendar-feed/ics/${token}.ics`,
+            `/MODULE/Calendar-Feed/ICS/${token}.ics`,
+            `/module/calendar-feed/ics/${token}.ics/`,
+            '/module/calendar-feed/ics/tvc_xyz.ics',
+            `/module/calendar-feed/ics/${'f'.repeat(10_000)}`,
+        ])('hides the feed token of %s', (path) => {
+            expect(RateLimitRules.loggedPathOf(request({ path }))).toBe(redacted);
+        });
+
+        it.each([`/module//calendar-feed/ics/${token}.ics`, `/module/calendar-feed//ics/${token}.ics`, `/module/calendar-feed/ics//${token}.ics`])(
+            'never writes the token of a spelling the router does not take either: %s',
+            (path) => {
+                const logged = RateLimitRules.loggedPathOf(request({ path }));
+                expect(logged).not.toContain(token.slice(4));
+                expect(logged).not.toContain('tvc_');
+            }
+        );
+
+        it.each(['/module/calendar-feed', '/module/calendar-feed/regenerate', '/module/goals', '/module/tasks/bulk'])('leaves %s as it is', (path) => {
+            expect(RateLimitRules.loggedPathOf(request({ path }))).toBe(path);
+        });
+    });
 });

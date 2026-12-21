@@ -45,7 +45,7 @@ function application(): RateLimiterSpecApplication {
         const limit = args.limit ?? 10;
         const config: RateLimitConfig = {
             mode: args.mode ?? 'enforce',
-            limits: { ip: limit, anonymous: limit, user: limit, token: limit },
+            limits: { ip: limit, anonymous: limit, user: limit, token: limit, feed: limit },
             windowSeconds: args.windowSeconds ?? 60,
             keyPrefix,
             workers: args.workers ?? 2,
@@ -262,7 +262,7 @@ describe('RateLimiter (integration)', () => {
             const redis = await ready(connect(REDIS_URL));
             const config: RateLimitConfig = {
                 mode: 'enforce',
-                limits: { ip: 10, anonymous: 10, user: 10, token: 10 },
+                limits: { ip: 10, anonymous: 10, user: 10, token: 10, feed: 10 },
                 windowSeconds: 60,
                 keyPrefix: `${RUN}:lost`,
                 workers: 2,
@@ -290,7 +290,7 @@ describe('RateLimiter (integration)', () => {
             const redis = connect(`redis://127.0.0.1:${port}`);
             const config: RateLimitConfig = {
                 mode: 'enforce',
-                limits: { ip: 10, anonymous: 10, user: 10, token: 10 },
+                limits: { ip: 10, anonymous: 10, user: 10, token: 10, feed: 10 },
                 windowSeconds: 60,
                 keyPrefix: `${RUN}:late`,
                 workers: 2,

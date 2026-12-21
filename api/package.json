@@ -40,6 +40,7 @@
     "@types/semver": "^7.5.8",
     "@types/ua-parser-js": "^0.7.39",
     "aws-sdk": "^2.1691.0",
+    "ical.js": "2.1.0",
     "mock-aws-s3": "^4.0.2",
     "nock": "^13.5.5",
     "vite": "^5.4.9",

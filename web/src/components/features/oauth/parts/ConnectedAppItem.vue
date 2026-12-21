@@ -27,7 +27,7 @@
             size="xs"
           >
             {{ app.allowedPermissions.length
-              ? t('oauth.connectedApps.permissionsCount', { count: app.allowedPermissions.length })
+              ? t('oauth.connectedApps.permissionsCount', { count: app.allowedPermissions.length }, app.allowedPermissions.length)
               : t('oauth.connectedApps.allPermissions') }}
           </UBadge>
           <UBadge

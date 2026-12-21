@@ -17,6 +17,7 @@ export class RateLimitConfigReader {
                 anonymous: RateLimitConfigReader.readLimit({ env, limit: RATE_LIMIT_ENV_LIMITS.anonymous }),
                 user: RateLimitConfigReader.readLimit({ env, limit: RATE_LIMIT_ENV_LIMITS.user }),
                 token: RateLimitConfigReader.readLimit({ env, limit: RATE_LIMIT_ENV_LIMITS.token }),
+                feed: RateLimitConfigReader.readLimit({ env, limit: RATE_LIMIT_ENV_LIMITS.feed }),
             },
             windowSeconds: RATE_LIMIT_WINDOW_SECONDS,
             keyPrefix: env.RATE_LIMIT_KEY_PREFIX?.trim() || 'tv:rl',
@@ -39,7 +40,8 @@ export class RateLimitConfigReader {
         }
         console.log(
             `[rate-limit] ${config.mode}: per minute ${config.limits.user} per user, ${config.limits.token} per API token, ` +
-                `${config.limits.anonymous} per IP without a session, ${config.limits.ip} per IP in total`
+                `${config.limits.feed} per calendar subscription link, ${config.limits.anonymous} per IP without a session, ` +
+                `${config.limits.ip} per IP in total`
         );
     }
 

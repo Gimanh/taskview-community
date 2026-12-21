@@ -127,6 +127,11 @@ function buildRoutes(extensions: TvWebExtension[]): RouteRecordRaw[] {
           component: () => import('./pages/user/account.vue'),
         },
         {
+          path: 'calendar-feed',
+          name: 'calendar-feed',
+          component: () => import('./pages/user/calendar-feed.vue'),
+        },
+        {
           path: 'organizations',
           name: 'organizations',
           component: () => import('./pages/user/organizations.vue'),

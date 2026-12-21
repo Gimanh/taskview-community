@@ -35,7 +35,9 @@ export const useCollaborationStore = defineStore('collaboration', {
          */
     async fetchAllCollaborationUsers(): Promise<void> {
       const orgStore = useOrganizationStore()
-      const users = await $tvApi.collaboration.fetchAllUsers(orgStore.currentOrg?.id)
+      const users = await $tvApi.collaboration
+        .fetchAllUsers(orgStore.currentOrg?.id)
+        .catch((err) => console.log(err))
       if (!users) return
       this.allUsers = users
     },

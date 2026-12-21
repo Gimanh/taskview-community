@@ -1,5 +1,6 @@
 import { type } from 'arktype';
 import type { Request, Response } from 'express';
+import { callWithCatch } from '../../utils/helpers';
 import { eventBus } from '../../core/EventBus';
 import { $logger } from '../../modules/logget';
 import {
@@ -18,7 +19,8 @@ import {
 export class CollaborationController {
     /** @deprecated */
     fetchAllUsers = async (req: Request, res: Response) => {
-        const users = await req.appUser.collaborationManager.fetchAllUsers();
+        const users = await callWithCatch(() => req.appUser.collaborationManager.fetchAllUsers());
+        if (users === null) return res.status(500).end();
         return res.tvJson(users);
     };
 
@@ -147,7 +149,8 @@ export class CollaborationController {
 
     fetchAllUsersNew = async (req: Request, res: Response) => {
         const organizationId = req.query.organizationId ? Number(req.query.organizationId) : undefined;
-        const users = await req.appUser.collaborationManager.fetchAllUsersNew(organizationId);
+        const users = await callWithCatch(() => req.appUser.collaborationManager.fetchAllUsersNew(organizationId));
+        if (users === null) return res.status(500).end();
         return res.tvJson(users);
     };
 

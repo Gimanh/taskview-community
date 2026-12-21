@@ -4,8 +4,8 @@ import type { RateLimiterAbstract, RateLimiterRes } from 'rate-limiter-flexible'
 
 export type RateLimitMode = 'enforce' | 'report' | 'off';
 
-/** ip: every request before authentication; the other three: who the request turned out to be from */
-export type RateLimitScope = 'ip' | 'anonymous' | 'user' | 'token';
+/** ip: every request before authentication; the others: who the request turned out to be from, feed: a calendar subscription link */
+export type RateLimitScope = 'ip' | 'anonymous' | 'user' | 'token' | 'feed';
 
 export type RateLimitConfig = {
     mode: RateLimitMode;

@@ -2,7 +2,7 @@ import { TASK_BULK_MAX_TASKS } from '../../tv-modules/tasks/task-bulk.types';
 import type { RateLimitCostRule, RateLimitEnvNumber, RateLimitMode, RateLimitScope } from './rate-limit.types';
 
 export const RATE_LIMIT_MODES: readonly RateLimitMode[] = ['enforce', 'report', 'off'];
-export const RATE_LIMIT_SCOPES: readonly RateLimitScope[] = ['ip', 'anonymous', 'user', 'token'];
+export const RATE_LIMIT_SCOPES: readonly RateLimitScope[] = ['ip', 'anonymous', 'user', 'token', 'feed'];
 export const RATE_LIMIT_WINDOW_SECONDS = 60;
 // Other endpoints answer 429 with a meaning of their own (sign-in lockout, comment limit); this header on a refusal
 // tells the client that it is the request limit, and which one.
@@ -22,6 +22,7 @@ export const RATE_LIMIT_ENV_LIMITS = {
     anonymous: { name: 'RATE_LIMIT_ANONYMOUS_PER_MINUTE', fallback: 300 },
     user: { name: 'RATE_LIMIT_USER_PER_MINUTE', fallback: 1200 },
     token: { name: 'RATE_LIMIT_TOKEN_PER_MINUTE', fallback: 600 },
+    feed: { name: 'RATE_LIMIT_FEED_PER_MINUTE', fallback: 30 },
 } as const satisfies Record<string, RateLimitEnvNumber>;
 
 export const RATE_LIMIT_TASKS_PER_POINT = 10;
@@ -61,3 +62,7 @@ export const RATE_LIMIT_OWN_AUTH_PREFIXES = [
     '/module/files/content/',
     '/scim/v2',
 ];
+
+// Paths that carry a secret: the over-limit log line names the prefix only
+export const RATE_LIMIT_REDACTED_PATH_PREFIXES = ['/module/calendar-feed/ics/'];
+export const RATE_LIMIT_REDACTED_PATH_SUFFIX = ':token';

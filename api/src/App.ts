@@ -21,6 +21,8 @@ import { CommentsConfig } from './tv-modules/comments/CommentsConfig';
 import cookieParser from 'cookie-parser';
 import { registerAllEventHandlers, startAllWorkers } from './core/all-events';
 import { ScimBodyErrorHandler } from './tv-modules/scim/middlewares/ScimBodyErrorHandler';
+import { CalendarFeedRateLimitCaller } from './tv-modules/calendar-feed/middlewares/CalendarFeedRateLimitCaller';
+import { CALENDAR_FEED_ICS_PATH } from './tv-modules/calendar-feed/types';
 
 export default class App {
     public app: express.Application;
@@ -109,6 +111,9 @@ export default class App {
             },
         }));
         this.app.use(appUserMiddleware);
+        if (this.rateLimit.enabled) {
+            this.app.use(CALENDAR_FEED_ICS_PATH, CalendarFeedRateLimitCaller.handler);
+        }
         this.app.use(this.rateLimit.byCaller);
     }
 

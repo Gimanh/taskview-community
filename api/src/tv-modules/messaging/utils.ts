@@ -4,11 +4,12 @@ import { ALL_TASKS_LIST_ID } from '../../types/tasks.types';
 
 // Frontend deep-link to a task: /:orgSlug/:projectId/:listId/:taskId. A task with no
 // list lives in the virtual "All tasks" list (ALL_TASKS_LIST_ID sentinel, shared with web).
+// Org slugs are free text, so the slug is encoded as one path segment.
 export function buildTaskDeepLink(orgSlug: string | null, goalId: number, taskId: number, goalListId: number | null): string | undefined {
-    const appUrl = process.env.APP_URL;
+    const appUrl = process.env.APP_URL?.trim().replace(/\/+$/, '');
     if (!appUrl || !orgSlug) return undefined;
     const listSegment = goalListId ?? ALL_TASKS_LIST_ID;
-    return `${appUrl}/${orgSlug}/${goalId}/${listSegment}/${taskId}`;
+    return `${appUrl}/${encodeURIComponent(orgSlug)}/${goalId}/${listSegment}/${taskId}`;
 }
 
 // Only http(s) links are ever rendered — blocks tg://, javascript:, etc.

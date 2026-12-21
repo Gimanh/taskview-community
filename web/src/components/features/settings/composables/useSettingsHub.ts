@@ -45,6 +45,7 @@ export function useSettingsHub() {
       items: [
         { kind: 'nav', key: 'account', icon: 'i-lucide-user-cog', color: 'emerald', title: t('userMenu.accountSettings'), to: { name: 'account' } },
         { kind: 'nav', key: 'organizations', icon: 'i-lucide-building-2', color: 'violet', title: t('userMenu.organizations'), to: { name: 'organizations' } },
+        { kind: 'nav', key: 'calendar-feed', icon: 'i-lucide-calendar-sync', color: 'blue', title: t('calendarFeed.navTitle'), to: { name: 'calendar-feed' } },
       ],
     }
 
