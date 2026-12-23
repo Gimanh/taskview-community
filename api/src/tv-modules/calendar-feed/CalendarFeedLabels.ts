@@ -10,6 +10,7 @@ export class CalendarFeedLabels {
       assigneesCount: 'Number of assignees: {n}',
       open: 'Open in TaskView',
       untitled: 'Untitled task',
+      subtaskOf: 'Subtask of',
     },
     ru: {
       project: 'Проект',
@@ -18,6 +19,7 @@ export class CalendarFeedLabels {
       assigneesCount: 'Число исполнителей: {n}',
       open: 'Открыть в TaskView',
       untitled: 'Задача без названия',
+      subtaskOf: 'Подзадача',
     },
     de: {
       project: 'Projekt',
@@ -26,6 +28,7 @@ export class CalendarFeedLabels {
       assigneesCount: 'Anzahl Zuständige: {n}',
       open: 'In TaskView öffnen',
       untitled: 'Aufgabe ohne Titel',
+      subtaskOf: 'Unteraufgabe von',
     },
     es: {
       project: 'Proyecto',
@@ -34,6 +37,7 @@ export class CalendarFeedLabels {
       assigneesCount: 'Número de responsables: {n}',
       open: 'Abrir en TaskView',
       untitled: 'Tarea sin título',
+      subtaskOf: 'Subtarea de',
     },
     'pt-BR': {
       project: 'Projeto',
@@ -42,6 +46,7 @@ export class CalendarFeedLabels {
       assigneesCount: 'Número de responsáveis: {n}',
       open: 'Abrir no TaskView',
       untitled: 'Tarefa sem título',
+      subtaskOf: 'Subtarefa de',
     },
   }
 

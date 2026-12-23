@@ -46,6 +46,7 @@ import {
     type TaskArgUpdate,
     type TaskForClientNew,
     type TaskUpdateResult,
+    type TaskWithParent,
     type TasksArgToggleTaskUsers,
 } from './tasks.server.types';
 import type { KanbanArgFetchTasksForColumn, KanbanArgFilters } from '../kanban/types';
@@ -312,16 +313,29 @@ export class TasksManager {
 
     async fetchTasksNew(data: TaskArgFetchTasksNew) {
         const checker = await this.user.permissionsFetcher.getCheckerForGoal(data.goalId);
-        const searchSubtasks = !!data.searchText && checker.hasPermissions(GoalPermissions.TASKS_CAN_WATCH_SUBTASKS);
-        const tasks = await this.repository.fetch({ criteria: await this.withVisibleCriteria(data), searchSubtasks });
+        const canWatchSubtasks = checker.hasPermissions(GoalPermissions.TASKS_CAN_WATCH_SUBTASKS);
+        const searchSubtasks = !!data.searchText && canWatchSubtasks;
+        const includeSubtasks = !!data.includeSubtasks && canWatchSubtasks;
+        const criteria = await this.withVisibleCriteria(data);
+        const tasks = await this.repository.fetch({ criteria, searchSubtasks, includeSubtasks });
         if (!tasks) return [];
         const extended = await this.extendTasksWithTagsAndAssignees(tasks);
-        if (!data.searchText) return extended;
+        const listed = data.includeSubtasks ? await this.withParents(extended) : extended;
+        if (!data.searchText) return listed;
 
         const matched = searchSubtasks
             ? await this.repository.fetchMatchingSubtaskIds({ taskIds: tasks.map((task) => task.id), searchText: data.searchText })
             : new Map<number, number[]>();
-        return extended.map((task) => ({ ...task, matchedSubtaskIds: matched.get(task.id) ?? [] }));
+        return listed.map((task) => ({ ...task, matchedSubtaskIds: matched.get(task.id) ?? [] }));
+    }
+
+    // The calendars show subtasks among the other tasks, so each one names its parent
+    async withParents(tasks: TaskForClientNew[]): Promise<TaskWithParent[]> {
+        const parents = await this.repository.fetchParents(tasks.flatMap((task) => task.parentId ?? []));
+        return tasks.map((task) => ({
+            ...task,
+            parent: task.parentId === null ? null : (parents.get(task.parentId) ?? null),
+        }));
     }
 
     // Filtering or sorting by a field the user can't see would reveal its values, so those criteria are dropped

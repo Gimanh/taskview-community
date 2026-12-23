@@ -56,10 +56,12 @@ export class CalendarFeedRenderer {
     const access = await user.permissionsFetcher.getAccessForGoals(accessibleGoalIds)
     const goalIds = access.goalIdsWith(GoalPermissions.COMPONENT_CAN_WATCH_CONTENT)
     if (goalIds.length === 0) return []
+    const subtaskGoalIds = new Set(access.goalIdsWith(GoalPermissions.TASKS_CAN_WATCH_SUBTASKS))
 
     const window = CalendarFeedRenderer.windowOf(now)
     const tasks = await this.repository.fetchFeedTasks({
       goalIds,
+      subtaskGoalIds: goalIds.filter((id) => subtaskGoalIds.has(id)),
       from: window.from,
       to: window.to,
       today: window.today,

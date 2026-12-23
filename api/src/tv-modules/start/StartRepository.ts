@@ -50,7 +50,7 @@ export class StartRepository {
                 .where(
                     and(
                         inArray(TasksSchema.goalId, args.goalIds),
-                        isNull(TasksSchema.parentId),
+                        or(isNull(TasksSchema.parentId), inArray(TasksSchema.goalId, args.subtaskGoalIds)),
                         sql`COALESCE(${TasksSchema.endDate}, ${TasksSchema.startDate}) >= ${args.from}`,
                         sql`COALESCE(${TasksSchema.startDate}, ${TasksSchema.endDate}) <= ${args.to}`
                     )

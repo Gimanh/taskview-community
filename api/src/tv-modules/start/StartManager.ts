@@ -3,7 +3,7 @@ import type { AppUser } from '../../core/AppUser';
 import type { GoalAccess } from '../../core/GoalAccess';
 import { GoalPermissions } from '../../types/auth.types';
 import { hideUnwatchableTaskFields } from '../tasks/task-field-visibility';
-import type { TaskForClientNew } from '../tasks/tasks.server.types';
+import type { TaskWithParent } from '../tasks/tasks.server.types';
 import { StartDashboardBuilder } from './StartDashboardBuilder';
 import { StartDashboardTaskPicker } from './StartDashboardTaskPicker';
 import { StartRepository } from './StartRepository';
@@ -111,10 +111,16 @@ export class StartManager {
         }
     }
 
-    async fetchCalendarTasks(args: FetchCalendarTasksArgs): Promise<TaskForClientNew[]> {
+    async fetchCalendarTasks(args: FetchCalendarTasksArgs): Promise<TaskWithParent[]> {
         const access = await this.fetchGoalAccess(args.organizationId);
         const goalIds = access.goalIdsWith(GoalPermissions.COMPONENT_CAN_WATCH_CONTENT);
-        const tasks = await this.repository.fetchTasksInPeriod({ goalIds, from: args.from, to: args.to });
+        const subtaskGoalIds = new Set(access.goalIdsWith(GoalPermissions.TASKS_CAN_WATCH_SUBTASKS));
+        const tasks = await this.repository.fetchTasksInPeriod({
+            goalIds,
+            subtaskGoalIds: goalIds.filter((id) => subtaskGoalIds.has(id)),
+            from: args.from,
+            to: args.to,
+        });
 
         const byGoal = new Map<number, typeof tasks>();
         for (const task of tasks) {
@@ -123,7 +129,7 @@ export class StartManager {
         const extended = await Promise.all(
             [...byGoal.values()].map((goalTasks) => this.user.tasksManager.extendTasksWithTagsAndAssignees(goalTasks))
         );
-        return extended.flat();
+        return this.user.tasksManager.withParents(extended.flat());
     }
 
     async fetchDashboard(args: FetchDashboardArgs): Promise<StartDashboard> {

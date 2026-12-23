@@ -25,6 +25,7 @@ export function taskRow(overrides: Partial<CalendarFeedSpecTaskRow> = {}): Calen
     complete: false,
     goalName: 'Alpha',
     orgSlug: 'acme',
+    parentDescription: null,
     ...overrides,
   }
 }

@@ -6,7 +6,7 @@
       short ? 'items-center py-0 text-xs' : 'items-start py-1 text-sm',
       // Everywhere the same order: the checkbox, the title, the time, the assignees.
       // A tall event and a week card wrap the title and put the time and the assignees on a line under it
-      { 'flex-wrap content-start gap-y-0.5': showProject || metaBelow },
+      { 'flex-wrap content-start gap-y-0.5': showParent || showProject || metaBelow },
       { 'opacity-60': task.complete && !lifted, 'pr-3': resizable, 'shadow-lg': lifted, 'h-full overflow-hidden': fill },
     ]"
     :style="{ backgroundColor: tint.backgroundColor, borderColor: tint.borderColor }"
@@ -91,6 +91,19 @@
       class="order-4"
       :class="{ 'mt-px': !short }"
     />
+
+    <span
+      v-if="showParent"
+      class="order-5 flex min-w-0 basis-full items-center gap-1 text-xs text-muted"
+      :title="parentText ?? undefined"
+      data-testid="calendar-task-parent"
+    >
+      <UIcon
+        name="i-lucide-corner-down-right"
+        class="size-3 shrink-0"
+      />
+      <span class="truncate">{{ task.parent?.description }}</span>
+    </span>
 
     <span
       v-if="showProject"
@@ -189,6 +202,8 @@ const titleClass = computed(() => {
 })
 // Only where the card has room for a second line
 const showProject = computed(() => Boolean(props.projectName && !props.short && !tall.value && !props.compact))
+const parentText = computed(() => (props.task.parent ? t('admin.searchSubtaskOf', { parent: props.task.parent.description }) : null))
+const showParent = computed(() => Boolean(parentText.value && !props.short && !tall.value && !props.compact))
 const titleLines = useCalendarCardTitleLines({
   card: useTemplateRef<HTMLElement>('card'),
   title: useTemplateRef<HTMLElement>('title'),
@@ -199,7 +214,10 @@ const titleLines = useCalendarCardTitleLines({
 const amount = computed(() => Number(props.task.amount) || 0)
 const showAmount = false
 
-const cardTitle = computed(() => (props.timeRange ? `${timeText(props.timeRange).range} ${props.task.description}` : props.task.description))
+const cardTitle = computed(() => {
+  const title = props.timeRange ? `${timeText(props.timeRange).range} ${props.task.description}` : props.task.description
+  return parentText.value ? `${title}\n${parentText.value}` : title
+})
 
 const assignees = computed(() => {
   if (!canViewAssignedUsersToTask.value) return []

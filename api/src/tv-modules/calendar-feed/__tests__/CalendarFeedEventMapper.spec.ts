@@ -7,11 +7,11 @@ import type { CalendarFeedSpecTaskRow } from './calendar-feed-unit-fixtures.type
 const LOCALES: CalendarFeedLocale[] = ['en', 'ru', 'de', 'es', 'pt-BR']
 
 const LABELS = {
-  en: { project: 'Project', assigneeYou: 'Assigned to you', assigneesYouAndOthers: 'Assigned to you and {n} more', assigneesCount: 'Number of assignees: {n}', open: 'Open in TaskView', untitled: 'Untitled task' },
-  ru: { project: 'Проект', assigneeYou: 'Назначено вам', assigneesYouAndOthers: 'Назначено вам и ещё {n}', assigneesCount: 'Число исполнителей: {n}', open: 'Открыть в TaskView', untitled: 'Задача без названия' },
-  de: { project: 'Projekt', assigneeYou: 'Ihnen zugewiesen', assigneesYouAndOthers: 'Ihnen und {n} weiteren zugewiesen', assigneesCount: 'Anzahl Zuständige: {n}', open: 'In TaskView öffnen', untitled: 'Aufgabe ohne Titel' },
-  es: { project: 'Proyecto', assigneeYou: 'Asignada a ti', assigneesYouAndOthers: 'Asignada a ti y {n} más', assigneesCount: 'Número de responsables: {n}', open: 'Abrir en TaskView', untitled: 'Tarea sin título' },
-  'pt-BR': { project: 'Projeto', assigneeYou: 'Atribuída a você', assigneesYouAndOthers: 'Atribuída a você e mais {n}', assigneesCount: 'Número de responsáveis: {n}', open: 'Abrir no TaskView', untitled: 'Tarefa sem título' },
+  en: { project: 'Project', assigneeYou: 'Assigned to you', assigneesYouAndOthers: 'Assigned to you and {n} more', assigneesCount: 'Number of assignees: {n}', open: 'Open in TaskView', untitled: 'Untitled task', subtaskOf: 'Subtask of' },
+  ru: { project: 'Проект', assigneeYou: 'Назначено вам', assigneesYouAndOthers: 'Назначено вам и ещё {n}', assigneesCount: 'Число исполнителей: {n}', open: 'Открыть в TaskView', untitled: 'Задача без названия', subtaskOf: 'Подзадача' },
+  de: { project: 'Projekt', assigneeYou: 'Ihnen zugewiesen', assigneesYouAndOthers: 'Ihnen und {n} weiteren zugewiesen', assigneesCount: 'Anzahl Zuständige: {n}', open: 'In TaskView öffnen', untitled: 'Aufgabe ohne Titel', subtaskOf: 'Unteraufgabe von' },
+  es: { project: 'Proyecto', assigneeYou: 'Asignada a ti', assigneesYouAndOthers: 'Asignada a ti y {n} más', assigneesCount: 'Número de responsables: {n}', open: 'Abrir en TaskView', untitled: 'Tarea sin título', subtaskOf: 'Subtarea de' },
+  'pt-BR': { project: 'Projeto', assigneeYou: 'Atribuída a você', assigneesYouAndOthers: 'Atribuída a você e mais {n}', assigneesCount: 'Número de responsáveis: {n}', open: 'Abrir no TaskView', untitled: 'Tarefa sem título', subtaskOf: 'Subtarefa de' },
 } as const
 
 function dates(task: Partial<CalendarFeedSpecTaskRow>) {
@@ -216,6 +216,27 @@ describe('CalendarFeedEventMapper', () => {
       expect(event.description).toContain('Open in TaskView: https://tasks.example.com/acme/12/-1401/34')
     })
 
+    it('T-167 a subtask names its parent right after the project line', () => {
+      const event = mapTask({ task: { parentDescription: 'Parent task' }, counts: { total: 1, mine: true } })
+
+      expect(descriptionLines(event)).toEqual([
+        'Project: Alpha',
+        'Subtask of: Parent task',
+        'Assigned to you',
+        'Open in TaskView: https://tasks.example.com/acme/12/-1401/34',
+      ])
+    })
+
+    it('T-167 a top-level task has no parent line', () => {
+      expect(mapTask({ task: { parentDescription: null } }).description).not.toContain('Subtask of')
+    })
+
+    it('T-167 the parent title is kept on one line, cut to 255 and named when it is empty', () => {
+      expect(descriptionLines(mapTask({ task: { parentDescription: 'a\r\nb' } }))[1]).toBe('Subtask of: a b')
+      expect(descriptionLines(mapTask({ task: { parentDescription: 'Ж'.repeat(300) } }))[1]).toBe(`Subtask of: ${'Ж'.repeat(255)}`)
+      expect(descriptionLines(mapTask({ task: { parentDescription: '  ' } }))[1]).toBe('Subtask of: Untitled task')
+    })
+
     it('T-32 encodes the organization slug in the link (SEC-20)', () => {
       const event = mapTask({ task: { orgSlug: 'a b/ü?#' } })
 
@@ -275,6 +296,12 @@ describe('CalendarFeedEventMapper', () => {
       expect(descriptionLines(count)[1]).toBe(labels.assigneesCount.replace('{n}', '2'))
       expect(descriptionLines(you)[1]).toBe(labels.assigneeYou)
       for (const event of [others, count, you]) expect(event.description).not.toContain('{n}')
+    })
+
+    it.each(LOCALES)('T-167 %s names the parent of a subtask', (locale) => {
+      const event = mapTask({ locale, task: { parentDescription: 'Parent' } })
+
+      expect(descriptionLines(event)[1]).toBe(`${LABELS[locale].subtaskOf}: Parent`)
     })
   })
 })
