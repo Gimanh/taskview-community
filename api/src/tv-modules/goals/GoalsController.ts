@@ -1,5 +1,6 @@
 import { type } from 'arktype';
 import type { Request, Response } from 'express';
+import { callWithCatch } from '../../utils/helpers';
 import {
     AddGoalToDbArgSchema,
     DeleteGoalDbArgSchema,
@@ -50,7 +51,9 @@ export default class GoalsController {
     };
 
     fetchSharedGoals = async (req: Request, res: Response) => {
-        return res.tvJson(await req.appUser.goalsManager.fetchSharedGoals());
+        const goals = await callWithCatch(() => req.appUser.goalsManager.fetchSharedGoals());
+        if (goals === null) return res.status(500).end();
+        return res.tvJson(goals);
     };
 
     updateArchive = async (req: Request, res: Response) => {

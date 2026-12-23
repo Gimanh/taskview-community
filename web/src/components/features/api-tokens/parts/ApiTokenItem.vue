@@ -26,7 +26,7 @@
             variant="subtle"
             size="xs"
           >
-            {{ token.allowedPermissions.length }} {{ t('apiTokens.permissionsCount') }}
+            {{ t('apiTokens.permissionsCount', token.allowedPermissions.length) }}
           </UBadge>
         </div>
       </div>

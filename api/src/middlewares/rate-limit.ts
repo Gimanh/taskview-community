@@ -14,6 +14,10 @@ export class RateLimitMiddleware {
         this.limiter = limiter;
     }
 
+    get enabled(): boolean {
+        return this.limiter.enabled;
+    }
+
     static fromEnv(): RateLimitMiddleware {
         const config = RateLimitConfigReader.fromEnv();
         return new RateLimitMiddleware(new RateLimiter({ config, redis: config.mode === 'off' ? null : getRedisClient() }));
@@ -62,7 +66,7 @@ export class RateLimitMiddleware {
         // one line per key and window, not one per refused request
         if (decision.firstOverLimit) {
             $logger.warn(
-                { scope, key, limit: decision.limit, method: req.method, path: req.path, enforced: enforce },
+                { scope, key, limit: decision.limit, method: req.method, path: RateLimitRules.loggedPathOf(req), enforced: enforce },
                 '[rate-limit] over the limit'
             );
         }

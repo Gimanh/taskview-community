@@ -1,5 +1,7 @@
 import type { Request, Response } from 'express'
 import { ArkErrors } from 'arktype'
+import { callWithCatch } from '../../utils/helpers'
+import { CalendarFeedManager } from '../calendar-feed/CalendarFeedManager'
 import { SessionDeleteSchema } from './types'
 
 export class SessionsController {
@@ -43,6 +45,12 @@ export class SessionsController {
   deleteAll = async (req: Request, res: Response) => {
     const userId = req.appUser.getUserData()?.id
     if (!userId) return res.status(401).end()
+
+    const feedOff = await callWithCatch(async () => {
+      await CalendarFeedManager.instance().turnOff(userId)
+      return true
+    })
+    if (!feedOff) return res.status(500).end()
 
     const currentSessionId = req.appUser.getTokenId()
     const result = await req.appUser.authManager.sessionStorage.deleteAllSessions(userId, currentSessionId)

@@ -12,7 +12,7 @@
         {{ role.name }}
       </p>
       <span class="text-xs text-muted">
-        {{ t('collaboration.roles.permissionsCount', { count: permissionsCount }) }}
+        {{ t('collaboration.roles.permissionsCount', { count: permissionsCount }, permissionsCount) }}
       </span>
     </div>
 

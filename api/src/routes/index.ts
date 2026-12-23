@@ -31,6 +31,7 @@ import FilesRoutes from '../tv-modules/files/FilesRoutes';
 import ImportRoutes from '../tv-modules/import/ImportRoutes';
 import AutomationsRoutes from '../tv-modules/automations/AutomationsRoutes';
 import CommentsRoutes from '../tv-modules/comments/CommentsRoutes';
+import CalendarFeedRoutes from '../tv-modules/calendar-feed/CalendarFeedRoutes';
 import type { Routable } from '../types/routable.type';
 
 type RoutableConstructor = new (...args: any[]) => Routable;
@@ -67,6 +68,7 @@ const routes: Record<string, RoutableConstructor> = {
     '/module/import': ImportRoutes,
     '/module/automations': AutomationsRoutes,
     '/module/comments': CommentsRoutes,
+    '/module/calendar-feed': CalendarFeedRoutes,
     '/scim/v2': ScimRoutes,
     '/.well-known': OAuthWellKnownRoutes,
 };

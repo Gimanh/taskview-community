@@ -52,6 +52,8 @@
       />
     </UFieldGroup>
 
+    <CalendarFeedToolbarButton />
+
     <slot />
   </div>
 </template>
@@ -60,6 +62,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { DESKTOP_CALENDAR_VIEWS, type CalendarView } from '@/composables/useCalendarRouteState'
+import CalendarFeedToolbarButton from '@/components/features/calendar-feed/parts/CalendarFeedToolbarButton.vue'
 
 defineProps<{
   title: string

@@ -38,6 +38,7 @@ import LoginCodeEmailTemplate from './mail/login-code-en';
 import type { ExternalAuthUser } from './strategies/external-auth.types';
 import { OrganizationRepository } from '../organizations/OrganizationRepository';
 import { GoalsRepository } from '../goals/GoalsRepository';
+import { CalendarFeedManager } from '../calendar-feed/CalendarFeedManager';
 
 const CSRF_HEADER = 'X-CSRF-Token';
 const LOGIN_CODE_TTL_MS = 5 * 60 * 1000;
@@ -711,6 +712,10 @@ export default class AuthController {
             return res.status(400).send();
         }
 
+        if (!(await this.turnOffCalendarFeed(userData.id))) {
+            return res.status(500).send();
+        }
+
         // Same lifetime as the password-change code: the column is shared by both flows
         const consumed = await req.appUser.authManager.repository.consumeReminderCode({
             userId: userData.id,
@@ -915,6 +920,10 @@ export default class AuthController {
                 return res.status(403).send({ field: 'currentPassword' });
             }
 
+            if (!(await this.turnOffCalendarFeed(userData.id))) {
+                return res.status(500).send();
+            }
+
             return this.applyNewPassword(res, req, userData.id, parsedData.data.password);
         }
 
@@ -936,6 +945,10 @@ export default class AuthController {
             return res.status(400).send();
         }
 
+        if (!(await this.turnOffCalendarFeed(userData.id))) {
+            return res.status(500).send();
+        }
+
         await req.appUser.authManager.repository.setReminderCodeAndTime(userEmail, null, null);
 
         return this.applyNewPassword(res, req, userData.id, parsedData.data.password);
@@ -953,6 +966,18 @@ export default class AuthController {
         await req.appUser.authManager.sessionStorage.deleteAllSessions(userId, currentSessionId);
 
         return res.status(200).send({ changed: true });
+    }
+
+    // Runs before anything is written: an attacker's calendar link must not survive a password change, and a failure
+    // answers 500 with the code, password and sessions untouched, so the same request can be retried
+    private async turnOffCalendarFeed(userId: number): Promise<boolean> {
+        try {
+            await CalendarFeedManager.instance().turnOff(userId);
+            return true;
+        } catch (error) {
+            $logger.error(error, '[calendar-feed] could not turn the feed off after a password change');
+            return false;
+        }
     }
 
     changeDefaultUserCredentials = async (req: Request, res: Response) => {
@@ -983,6 +1008,10 @@ export default class AuthController {
         }
         if (email !== userData.email && (await req.appUser.authManager.repository.getUserByLogin(email, true))) {
             return res.status(409).send({ field: 'email' });
+        }
+
+        if (!(await this.turnOffCalendarFeed(userData.id))) {
+            return res.status(500).send();
         }
 
         const updated = await req.appUser.authManager.repository.updateUserCredentials({

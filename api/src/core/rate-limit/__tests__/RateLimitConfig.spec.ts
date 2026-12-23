@@ -8,7 +8,7 @@ describe('RateLimitConfigReader', () => {
 
         expect(config).toEqual({
             mode: 'enforce',
-            limits: { ip: 6000, anonymous: 300, user: 1200, token: 600 },
+            limits: { ip: 6000, anonymous: 300, user: 1200, token: 600, feed: 30 },
             windowSeconds: 60,
             keyPrefix: 'tv:rl',
             workers: 2,
@@ -28,7 +28,7 @@ describe('RateLimitConfigReader', () => {
         });
 
         expect(config.mode).toBe('report');
-        expect(config.limits).toEqual({ ip: 100, anonymous: 10, user: 50, token: 20 });
+        expect(config.limits).toEqual({ ip: 100, anonymous: 10, user: 50, token: 20, feed: 30 });
         expect(config.keyPrefix).toBe('custom');
         expect(config.redisUrl).toBe('redis://redis:6379');
     });
@@ -40,8 +40,18 @@ describe('RateLimitConfigReader', () => {
         ['RATE_LIMIT_TOKEN_PER_MINUTE', '1.5'],
         ['RATE_LIMIT_ANONYMOUS_PER_MINUTE', 'many'],
         ['RATE_LIMIT_IP_PER_MINUTE', '10k'],
+        ['RATE_LIMIT_FEED_PER_MINUTE', '0'],
+        ['RATE_LIMIT_FEED_PER_MINUTE', '-1'],
+        ['RATE_LIMIT_FEED_PER_MINUTE', 'abc'],
     ])('refuses to start with %s=%s and names the variable', (name, value) => {
         expect(() => RateLimitConfigReader.fromEnv({ [name]: value })).toThrow(name);
+    });
+
+    it('T-41 holds one calendar feed to 30 requests a minute unless RATE_LIMIT_FEED_PER_MINUTE says otherwise', () => {
+        expect(RateLimitConfigReader.fromEnv({}).limits.feed).toBe(30);
+        expect(RateLimitConfigReader.fromEnv({ RATE_LIMIT_FEED_PER_MINUTE: '5' }).limits.feed).toBe(5);
+        expect(RateLimitConfigReader.fromEnv({ RATE_LIMIT_FEED_PER_MINUTE: ' 45 ' }).limits.feed).toBe(45);
+        expect(RateLimitConfigReader.fromEnv({ RATE_LIMIT_FEED_PER_MINUTE: '5' }).limits.anonymous).toBe(300);
     });
 
     it('takes the number of workers from PM2_INSTANCES the way the PM2 config does', () => {

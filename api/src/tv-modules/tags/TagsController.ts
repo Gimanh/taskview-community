@@ -1,5 +1,6 @@
 import { type } from 'arktype';
 import type { Request, Response } from 'express';
+import { callWithCatch } from '../../utils/helpers';
 import {
     AddTagArgScheme,
     DeleteTagArgScheme,
@@ -35,7 +36,9 @@ export class TagsController {
 
     fetchAllTagsForUser = async (req: Request, res: Response) => {
         const organizationId = req.query.organizationId ? Number(req.query.organizationId) : undefined;
-        return res.tvJson(await req.appUser.tagsManager.fetchAllTagsForUser(organizationId));
+        const tags = await callWithCatch(() => req.appUser.tagsManager.fetchAllTagsForUser(organizationId));
+        if (tags === null) return res.status(500).end();
+        return res.tvJson(tags);
     };
 
     /** @deprecated use toggleTagNew instead */

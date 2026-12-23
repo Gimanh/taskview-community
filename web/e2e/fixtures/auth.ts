@@ -41,3 +41,16 @@ export const CALENDAR_PEER_USER = {
   login: 'calendar_peer',
   password: 'user1!#Q',
 }
+
+// Owns the calendar subscription feed driven by calendar-feed.spec.ts; has its personal workspace and, during the
+// spec, a second organization of its own
+export const CALENDAR_FEED_USER = {
+  login: 'calendar_feed',
+  password: 'user1!#Q',
+}
+
+// Signs in after CALENDAR_FEED_USER in the same browser in calendar-feed.spec.ts; its feed stays off
+export const CALENDAR_FEED_PEER_USER = {
+  login: 'calendar_feed_peer',
+  password: 'user1!#Q',
+}

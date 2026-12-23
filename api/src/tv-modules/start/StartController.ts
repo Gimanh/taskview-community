@@ -1,12 +1,15 @@
 import { type } from 'arktype';
 import type { Request, Response } from 'express';
+import { callWithCatch } from '../../utils/helpers';
 import { StartDashboardTaskPicker } from './StartDashboardTaskPicker';
 import { FetchCalendarTasksArkType, FetchDashboardArkType, FetchDashboardTasksArkType, SearchTaskArkType } from './start.types';
 
 export class StartController {
     fetchAllLists = async (req: Request, res: Response) => {
         const organizationId = req.query.organizationId ? Number(req.query.organizationId) : undefined;
-        return res.tvJson(await req.appUser.startManager.fetchAllLists(organizationId));
+        const lists = await callWithCatch(() => req.appUser.startManager.fetchAllLists(organizationId));
+        if (lists === null) return res.status(500).end();
+        return res.tvJson(lists);
     };
 
     fetchAllState = async (req: Request, res: Response) => {
@@ -14,7 +17,9 @@ export class StartController {
             return res.status(400).send('tz is required');
         }
         const organizationId = req.query.organizationId ? Number(req.query.organizationId) : undefined;
-        return res.tvJson(await req.appUser.startManager.fetchAllState(req.query.tz as string, organizationId));
+        const state = await callWithCatch(() => req.appUser.startManager.fetchAllState(req.query.tz as string, organizationId));
+        if (state === null) return res.status(500).end();
+        return res.tvJson(state);
     };
 
     fetchCalendarTasks = async (req: Request, res: Response) => {
@@ -22,13 +27,15 @@ export class StartController {
         if (query instanceof type.errors) {
             return res.status(400).tvJson({ message: query.summary });
         }
-        return res.tvJson(
-            await req.appUser.startManager.fetchCalendarTasks({
+        const tasks = await callWithCatch(() =>
+            req.appUser.startManager.fetchCalendarTasks({
                 from: query.from,
                 to: query.to,
                 organizationId: query.organizationId,
             })
         );
+        if (tasks === null) return res.status(500).end();
+        return res.tvJson(tasks);
     };
 
     fetchDashboard = async (req: Request, res: Response) => {
@@ -36,13 +43,15 @@ export class StartController {
         if (query instanceof type.errors) {
             return res.status(400).tvJson({ message: query.summary });
         }
-        return res.tvJson(
-            await req.appUser.startManager.fetchDashboard({
+        const dashboard = await callWithCatch(() =>
+            req.appUser.startManager.fetchDashboard({
                 tz: query.tz,
                 weekStart: query.weekStart,
                 organizationId: query.organizationId,
             })
         );
+        if (dashboard === null) return res.status(500).end();
+        return res.tvJson(dashboard);
     };
 
     fetchDashboardTasks = async (req: Request, res: Response) => {
@@ -53,8 +62,8 @@ export class StartController {
         if (query.bucket !== 'overdue' && !query.date) {
             return res.status(400).tvJson({ message: 'date is required for this column' });
         }
-        return res.tvJson(
-            await req.appUser.startManager.fetchDashboardTasks({
+        const list = await callWithCatch(() =>
+            req.appUser.startManager.fetchDashboardTasks({
                 tz: query.tz,
                 bucket: query.bucket,
                 date: query.date,
@@ -66,6 +75,8 @@ export class StartController {
                 organizationId: query.organizationId,
             })
         );
+        if (list === null) return res.status(500).end();
+        return res.tvJson(list);
     };
 
     searchTaskInAllProjects = async (req: Request, res: Response) => {
@@ -73,12 +84,14 @@ export class StartController {
         if (query instanceof type.errors) {
             return res.status(400).tvJson({ message: query.summary });
         }
-        return res.tvJson(
-            await req.appUser.startManager.searchTaskInAllProjects({
+        const found = await callWithCatch(() =>
+            req.appUser.startManager.searchTaskInAllProjects({
                 description: query.description,
                 organizationId: query.organizationId,
                 includeCompleted: query.includeCompleted === '1',
             })
         );
+        if (found === null) return res.status(500).end();
+        return res.tvJson(found);
     };
 }

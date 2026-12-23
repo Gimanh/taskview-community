@@ -122,14 +122,7 @@ export class GoalsRepository {
             params.push(organizationId);
         }
 
-        const result = await this.db
-            .query<GoalItemInDb>(sql, params)
-            .catch(logError);
-
-        if (!result) {
-            return [];
-        }
-
+        const result = await this.db.query<GoalItemInDb>(sql, params);
         return result.rows;
     }
 
@@ -204,14 +197,11 @@ export class GoalsRepository {
             conditions.push(eq(GoalsSchema.organizationId, args.organizationId));
         }
 
-        const result = await callWithCatch(() =>
-            this.db.dbDrizzle
-                .select({ id: GoalsSchema.id })
-                .from(GoalsSchema)
-                .where(and(...conditions))
-        );
+        const result = await this.db.dbDrizzle
+            .select({ id: GoalsSchema.id })
+            .from(GoalsSchema)
+            .where(and(...conditions));
 
-        if (!result) return [];
         return result.map((g) => g.id);
     }
 

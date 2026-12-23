@@ -241,6 +241,9 @@ importers:
       aws-sdk:
         specifier: ^2.1691.0
         version: 2.1693.0
+      ical.js:
+        specifier: 2.1.0
+        version: 2.1.0
       mock-aws-s3:
         specifier: ^4.0.2
         version: 4.0.2
@@ -284,6 +287,9 @@ importers:
       bun:
         specifier: ^1.3.0
         version: 1.3.6
+      ical.js:
+        specifier: 2.1.0
+        version: 2.1.0
       pg:
         specifier: 8.20.0
         version: 8.20.0
@@ -408,7 +414,7 @@ importers:
         version: 3.11.0
       '@nuxt/ui':
         specifier: ^4.13.1
-        version: 4.13.1(kdvalybruryiczubhgk3qahggy)
+        version: 4.13.1(93acd469072b138f25c32e198a7e0d7e)
       '@tanstack/table-core':
         specifier: ^8.21.3
         version: 8.21.3
@@ -6150,6 +6156,9 @@ packages:
     resolution: {integrity: sha512-vK9P5/iUfdl95AI+JVyUuIcVtd4ofvtrOr3HNtM2yxC9bnMbEdp3x01OhQNnjb8IJYi38VlTE3mBXwcfvywuSw==}
     engines: {node: '>= 14'}
 
+  ical.js@2.1.0:
+    resolution: {integrity: sha512-BOVfrH55xQ6kpS3muGvIXIg2l7p+eoe12/oS7R5yrO3TL/j/bLsR0PR+tYQESFbyTbvGgPHn9zQ6tI4FWyuSaQ==}
+
   iconv-lite@0.4.24:
     resolution: {integrity: sha512-v3MXnZAcvnywkTUEZomIActle7RXXeedOR31wwl7VlyoXO4Qi9arvSenNQWne1TcRwhCL1HwLI21bEqdpj8/rA==}
     engines: {node: '>=0.10.0'}
@@ -11648,7 +11657,7 @@ snapshots:
       pkg-types: 2.4.0
       std-env: 4.3.0
 
-  '@nuxt/ui@4.13.1(kdvalybruryiczubhgk3qahggy)':
+  '@nuxt/ui@4.13.1(93acd469072b138f25c32e198a7e0d7e)':
     dependencies:
       '@floating-ui/dom': 1.8.0
       '@iconify/vue': 5.0.5(vue@3.5.27(typescript@5.9.3))
@@ -15858,6 +15867,8 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
     optional: true
+
+  ical.js@2.1.0: {}
 
   iconv-lite@0.4.24:
     dependencies:

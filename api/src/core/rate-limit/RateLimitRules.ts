@@ -6,6 +6,8 @@ import {
     RATE_LIMIT_IPV6_HEXTETS,
     RATE_LIMIT_IPV6_NETWORK_HEXTETS,
     RATE_LIMIT_OWN_AUTH_PREFIXES,
+    RATE_LIMIT_REDACTED_PATH_PREFIXES,
+    RATE_LIMIT_REDACTED_PATH_SUFFIX,
     RATE_LIMIT_TOKEN_OWNER_KEY_PREFIX,
 } from './rate-limit.config';
 import type { RateLimitCaller } from './rate-limit.types';
@@ -45,6 +47,12 @@ export class RateLimitRules {
     static pathOf(req: Request): string {
         const path = req.path.toLowerCase().replace(/\/{2,}/g, '/');
         return path.length > 1 ? path.replace(/\/$/, '') : path;
+    }
+
+    static loggedPathOf(req: Request): string {
+        const path = RateLimitRules.pathOf(req);
+        const prefix = RATE_LIMIT_REDACTED_PATH_PREFIXES.find((candidate) => path.startsWith(candidate));
+        return prefix ? `${prefix}${RATE_LIMIT_REDACTED_PATH_SUFFIX}` : req.path;
     }
 
     static addressOf(req: Request): string {

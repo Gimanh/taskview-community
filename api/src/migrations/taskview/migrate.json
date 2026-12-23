@@ -1004,5 +1004,16 @@
             "New column tasks.integrations.auth_type: how the integration authenticates to the provider. 'oauth' (default, all existing rows) is the OAuth token of the user who connected it; 'github_app' is a GitHub App installation.",
             "New column tasks.integrations.installation_id: the GitHub App installation a 'github_app' integration works through. NULL for OAuth integrations and until a repository is selected."
         ]
+    },
+    "1.81.0": {
+        "version": "1.81.0",
+        "name": "Calendar subscription feed",
+        "releaseDate": "20261221",
+        "scripts": [
+            "/1.81.0/0.create-calendar-feeds.sql"
+        ],
+        "description": [
+            "New table tv_auth.calendar_feeds: one calendar subscription (iCal) feed per user. token_hash is the SHA-256 of the secret link token and is used for lookup; token_encrypted is the same token AES-256-GCM encrypted with ENCRYPTION_KEY so the owner can see the link again. Both are NULL while the feed is turned off; the settings (scope, include_completed, locale) are kept. last_accessed_at is the last successful fetch by a calendar app."
+        ]
     }
 }
