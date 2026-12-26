@@ -12,6 +12,7 @@ export type CalendarFeedSpecTaskRow = {
   complete: boolean | null
   goalName: string | null
   orgSlug: string | null
+  parentDescription: string | null
 }
 
 export type CalendarFeedSpecCounts = {

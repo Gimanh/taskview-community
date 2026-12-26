@@ -27,6 +27,7 @@ export type FetchCalendarTasksArgs = {
 
 export type FetchTasksInPeriodArgs = {
     goalIds: number[];
+    subtaskGoalIds: number[];
     from: string;
     to: string;
 };

@@ -1,4 +1,5 @@
 import { and, asc, count, eq, exists, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import {
   CalendarFeedsSchema,
   CollaborationUsersSchema,
@@ -153,7 +154,7 @@ export class CalendarFeedRepository {
     const last = sql`COALESCE(${TasksSchema.endDate}, ${TasksSchema.startDate})`
     const conditions = [
       inArray(TasksSchema.goalId, args.goalIds),
-      isNull(TasksSchema.parentId),
+      or(isNull(TasksSchema.parentId), inArray(TasksSchema.goalId, args.subtaskGoalIds)),
       sql`${last} >= ${args.from}`,
       sql`COALESCE(${TasksSchema.startDate}, ${TasksSchema.endDate}) <= ${args.to}`,
     ]
@@ -176,6 +177,7 @@ export class CalendarFeedRepository {
         )
       )
     }
+    const parents = alias(TasksSchema, 'parents')
     return await this.db.dbDrizzle
       .select({
         id: TasksSchema.id,
@@ -188,10 +190,12 @@ export class CalendarFeedRepository {
         complete: TasksSchema.complete,
         goalName: GoalsSchema.name,
         orgSlug: OrganizationsSchema.slug,
+        parentDescription: parents.description,
       })
       .from(TasksSchema)
       .innerJoin(GoalsSchema, and(eq(GoalsSchema.id, TasksSchema.goalId), eq(GoalsSchema.archive, 0)))
       .leftJoin(OrganizationsSchema, eq(OrganizationsSchema.id, GoalsSchema.organizationId))
+      .leftJoin(parents, eq(parents.id, TasksSchema.parentId))
       .where(and(...conditions))
       .orderBy(
         sql`(${last} < ${args.today}) ASC`,

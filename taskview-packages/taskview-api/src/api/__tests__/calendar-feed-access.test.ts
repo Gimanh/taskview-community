@@ -243,7 +243,7 @@ describe('the feed follows project access on every request', () => {
     expect(has({ feed: restored, taskId: w.g2Task })).toBe(true)
   }, T)
 
-  it('T-130 leaves out subtasks, assigned or not, whatever the role allows', async () => {
+  it('T-130 shows subtasks only where the role may watch subtasks, assigned or not', async () => {
     const w = await world()
     const limited = await createGoal({ api: w.o.api, name: 'cf no subtasks', organizationId: w.x.id })
     await shareGoal({
@@ -262,15 +262,22 @@ describe('the feed follows project access on every request', () => {
     }
     const parentRow = await ctx.db.query<{ parent_id: number | null }>('select parent_id from tasks.tasks where id = $1', [pairs[0].child])
     expect(parentRow.rows[0].parent_id).toBe(pairs[0].parent)
+    const [watched, hidden] = pairs
 
     for (const scope of ['visible', 'assigned'] as const) {
       await updateFeed({ access: w.a.access, data: { scope } })
       const feed = await fetchFeed(w.url)
-      for (const pair of pairs) {
-        expect(has({ feed, taskId: pair.child }), `${scope} child`).toBe(false)
-        expect(has({ feed, taskId: pair.parent }), `${scope} parent`).toBe(true)
-      }
+      expect(has({ feed, taskId: watched.parent }), `${scope} parent`).toBe(true)
+      expect(has({ feed, taskId: watched.child }), `${scope} child`).toBe(true)
+      expect(eventFor({ feed, taskId: watched.child })?.description.split('\n')[1]).toBe('Subtask of: parent')
+      expect(has({ feed, taskId: hidden.parent }), `${scope} limited parent`).toBe(true)
+      expect(has({ feed, taskId: hidden.child }), `${scope} limited child`).toBe(false)
     }
+
+    await toggleGPermission({ world: w, permission: TvPermissions.TASK_CAN_WATCH_SUBTASKS, on: false })
+    const revoked = await fetchFeed(w.url)
+    expect(has({ feed: revoked, taskId: watched.child })).toBe(false)
+    expect(has({ feed: revoked, taskId: watched.parent })).toBe(true)
   }, T)
 
   it('T-131 shows "you" but no count of others when the role may not see assignees', async () => {

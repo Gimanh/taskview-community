@@ -10,6 +10,7 @@ import {
   type CalendarFeedDescriptionArgs,
   type CalendarFeedEvent,
   type CalendarFeedEventTiming,
+  type CalendarFeedLabelSet,
   type CalendarFeedMapArgs,
   type CalendarFeedMomentArgs,
   type CalendarFeedTaskRow,
@@ -47,14 +48,20 @@ export class CalendarFeedEventMapper {
 
   private static summaryOf(args: CalendarFeedMapArgs): string {
     const { task, labels } = args
-    const title = (task.description ?? '').replace(/\r\n|\r|\n/g, ' ')
-    const text = title.trim() === '' ? labels.untitled : CalendarFeedEventMapper.truncate(title)
+    const text = CalendarFeedEventMapper.titleOf(task.description, labels)
     return task.complete === true ? CALENDAR_FEED_COMPLETED_PREFIX + text : text
+  }
+
+  private static titleOf(description: string | null, labels: CalendarFeedLabelSet): string {
+    const title = (description ?? '').replace(/\r\n|\r|\n/g, ' ')
+    return title.trim() === '' ? labels.untitled : CalendarFeedEventMapper.truncate(title)
   }
 
   private static descriptionOf(args: CalendarFeedDescriptionArgs): string {
     const { task, labels, url } = args
     const lines = [`${labels.project}: ${CalendarFeedEventMapper.truncate(task.goalName ?? '')}`]
+    const parent = task.parentDescription
+    if (parent !== null) lines.push(`${labels.subtaskOf}: ${CalendarFeedEventMapper.titleOf(parent, labels)}`)
     const assigneeLine = CalendarFeedEventMapper.assigneeLineOf(args)
     if (assigneeLine) lines.push(assigneeLine)
     if (url) lines.push(`${labels.open}: ${url}`)

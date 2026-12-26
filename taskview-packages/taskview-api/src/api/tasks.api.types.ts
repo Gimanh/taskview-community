@@ -39,18 +39,25 @@ export interface TaskBase {
     recurrenceInstanceDate: string | null;
 }
 
+export type TaskParent = {
+    id: number;
+    description: string;
+};
+
 export interface Task extends TaskBase {
     tags: number[];
     historyId: null | number;
     assignedUsers: number[];
     filesCount?: number;
     matchedSubtaskIds?: number[];
+    /** Sent by the calendars, which show subtasks: the task's parent, null for a top-level task */
+    parent?: TaskParent | null;
 };
 
 // we can not update defined fields
 // sprintId is managed via the sprints module; dateComplete is trigger-maintained.
 // recurrence fields are managed via the recurrence module.
-type NotAllowedToUpdate = 'id' | 'goalId' | 'owner' | 'dateCreation' | 'dateComplete' | 'historyId' | 'sprintId' | 'recurrenceRuleId' | 'recurrenceInstanceDate';
+type NotAllowedToUpdate = 'id' | 'goalId' | 'owner' | 'dateCreation' | 'dateComplete' | 'historyId' | 'sprintId' | 'recurrenceRuleId' | 'recurrenceInstanceDate' | 'parent';
 
 export type TaskArgUpdate = Pick<Task, 'id'> & Partial<Omit<Task, NotAllowedToUpdate>>;
 export type TaskResponseUpdate = (Task & { syncFailed?: boolean }) | null;
@@ -103,6 +110,8 @@ export type TaskArgFetch = {
     dateTo?: string;
     /** Only tasks with neither a start nor an end date */
     undated?: boolean;
+    /** Subtasks too, each with its parent; only where the role may watch subtasks */
+    includeSubtasks?: boolean;
     /** Keyset paging: the tasks after this one in the requested order, instead of `page` */
     afterId?: number;
     /** The priority of the `afterId` task, needed when sorting by priority */

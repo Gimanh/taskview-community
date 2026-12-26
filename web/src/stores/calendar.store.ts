@@ -72,6 +72,7 @@ export const useCalendarStore = defineStore('use-calendar-store', {
           unlimited: true,
           dateFrom: period.from,
           dateTo: period.to,
+          includeSubtasks: true,
         })
         .catch(logError)
 

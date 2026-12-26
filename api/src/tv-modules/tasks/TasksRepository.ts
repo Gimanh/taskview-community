@@ -30,6 +30,7 @@ import {
     type TasksFetchArgs,
     type TasksMatchingSubtaskIdsArgs,
     type TaskHistoryRestoreArgs,
+    type TaskParent,
     type TaskInsertArgs,
     type TaskTopPlaceArgs,
     type TaskUpdateAtTopArgs,
@@ -304,6 +305,16 @@ export class TasksRepository {
             else byParent.set(row.parentId, [row]);
         }
         return byParent;
+    }
+
+    async fetchParents(parentIds: number[]): Promise<Map<number, TaskParent>> {
+        const ids = [...new Set(parentIds)];
+        if (ids.length === 0) return new Map();
+        const rows = await this.db.dbDrizzle
+            .select({ id: TasksSchema.id, description: TasksSchema.description })
+            .from(TasksSchema)
+            .where(inArray(TasksSchema.id, ids));
+        return new Map(rows.map((row) => [row.id, { id: row.id, description: row.description ?? '' }]));
     }
 
     async fetchMatchingSubtaskIds(args: TasksMatchingSubtaskIdsArgs): Promise<Map<number, number[]>> {
@@ -650,13 +661,14 @@ export class TasksRepository {
     }
 
     async fetch(args: TasksFetchArgs): Promise<TasksSchemaTypeForSelect[]> {
-        const { criteria: data, searchSubtasks } = args;
+        const { criteria: data, searchSubtasks, includeSubtasks } = args;
         const now = performance.now();
 
         const unlimited = data.unlimited ?? false;
 
         // Always scoped to the goal: the caller's permissions were checked for this goal, so a list from another goal yields nothing
-        const conditions = [isNull(TasksSchema.parentId), eq(TasksSchema.goalId, data.goalId)];
+        const conditions = [eq(TasksSchema.goalId, data.goalId)];
+        if (!includeSubtasks) conditions.push(isNull(TasksSchema.parentId));
         if (+data.componentId !== ALL_TASKS_LIST_ID && +data.componentId !== -1) {
             conditions.push(eq(TasksSchema.goalListId, data.componentId));
         }

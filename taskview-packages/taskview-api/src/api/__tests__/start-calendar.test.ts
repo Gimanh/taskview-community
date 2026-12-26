@@ -7,8 +7,8 @@ import { ymd } from './test-helpers'
 import { expectApiError } from './automations-test-helpers'
 
 /**
- * The calendar on the main screen: dated top-level tasks of every project the caller
- * can see, with each task's hidden fields decided by its own project.
+ * The calendar on the main screen: dated tasks of every project the caller can see, subtasks
+ * only where the role may watch them, with each task's hidden fields decided by its own project.
  */
 describe('Start screen calendar', () => {
   let ownerApi: TvApi
@@ -50,6 +50,27 @@ describe('Start screen calendar', () => {
     return tag
   }
 
+  async function shareWithMember(goalId: number, permissionNames: string[]) {
+    const collab = await ownerApi.collaboration.inviteUserToGoal({ email: memberEmail, goalId })
+    if (!collab) throw new Error('Failed to invite the member')
+    const role = await ownerApi.collaboration.createRoleForGoal({ goalId, roleName: `Viewer ${Date.now()}` })
+    if (!role) throw new Error('Failed to create role')
+    const permissions = await ownerApi.collaboration.fetchAllPermissions()
+    for (const name of permissionNames) {
+      const permission = permissions.find((item) => item.name === name)
+      if (!permission) throw new Error(`Permission "${name}" is not in DB`)
+      await ownerApi.collaboration.toggleRolePermission({ roleId: role.id, permissionId: permission.id })
+    }
+    await ownerApi.collaboration.toggleUserRoles({ goalId, userId: collab.id, roles: [role.id] })
+  }
+
+  async function createSubtaskPair(goalId: number) {
+    const parent = await createTask(ownerApi, goalId, { endDate: ymd(1) })
+    const child = await ownerApi.tasks.createTask({ goalId, description: 'Subtask', parentId: parent.id, endDate: ymd(2) })
+    if (!child) throw new Error('Failed to create subtask')
+    return { parent, child }
+  }
+
   it('returns the dated tasks of every project that overlap the period', async () => {
     const first = await createGoal(ownerApi, 'Calendar A')
     const second = await createGoal(ownerApi, 'Calendar B')
@@ -65,8 +86,9 @@ describe('Start screen calendar', () => {
     expect(ids).toEqual(expect.arrayContaining([inFirst.id, spanning.id]))
     expect(ids).not.toContain(later.id)
     expect(ids).not.toContain(undated.id)
-    expect(ids).not.toContain(subtask!.id)
     expect(tasks!.find((task) => task.id === spanning.id)?.goalId).toBe(second.id)
+    expect(tasks!.find((task) => task.id === subtask!.id)?.parent).toEqual({ id: inFirst.id, description: inFirst.description })
+    expect(tasks!.find((task) => task.id === inFirst.id)?.parent).toBeNull()
   })
 
   it('leaves out the projects the caller is not a member of', async () => {
@@ -78,22 +100,29 @@ describe('Start screen calendar', () => {
     expect(tasks!.map((task) => task.id)).not.toContain(hidden.id)
   })
 
+  it('shows subtasks only in the projects where the role may watch subtasks', async () => {
+    const watched = await createGoal(ownerApi, 'Calendar subtasks')
+    const hidden = await createGoal(ownerApi, 'Calendar no subtasks')
+    const base = [TvPermissions.GOAL_CAN_WATCH_CONTENT, TvPermissions.COMPONENT_CAN_WATCH_CONTENT]
+    await shareWithMember(watched.id, [...base, TvPermissions.TASK_CAN_WATCH_SUBTASKS])
+    await shareWithMember(hidden.id, base)
+    const seen = await createSubtaskPair(watched.id)
+    const notSeen = await createSubtaskPair(hidden.id)
+
+    const tasks = await memberApi.start.fetchCalendarTasks({ from: ymd(0), to: ymd(10) })
+    const ids = tasks!.map((task) => task.id)
+
+    expect(ids).toEqual(expect.arrayContaining([seen.parent.id, seen.child.id, notSeen.parent.id]))
+    expect(ids).not.toContain(notSeen.child.id)
+    expect(tasks!.find((task) => task.id === seen.child.id)?.parent?.id).toBe(seen.parent.id)
+  })
+
   it('hides the fields a project role does not show, project by project', async () => {
     const shared = await createGoal(ownerApi, 'Calendar shared')
     const sharedTask = await createTask(ownerApi, shared.id, { endDate: ymd(1), priorityId: 3 })
     await tagTask(ownerApi, shared.id, sharedTask.id)
 
-    const collab = await ownerApi.collaboration.inviteUserToGoal({ email: memberEmail, goalId: shared.id })
-    if (!collab) throw new Error('Failed to invite the member')
-    const role = await ownerApi.collaboration.createRoleForGoal({ goalId: shared.id, roleName: `Viewer ${Date.now()}` })
-    if (!role) throw new Error('Failed to create role')
-    const permissions = await ownerApi.collaboration.fetchAllPermissions()
-    for (const name of [TvPermissions.GOAL_CAN_WATCH_CONTENT, TvPermissions.COMPONENT_CAN_WATCH_CONTENT]) {
-      const permission = permissions.find((item) => item.name === name)
-      if (!permission) throw new Error(`Permission "${name}" is not in DB`)
-      await ownerApi.collaboration.toggleRolePermission({ roleId: role.id, permissionId: permission.id })
-    }
-    await ownerApi.collaboration.toggleUserRoles({ goalId: shared.id, userId: collab.id, roles: [role.id] })
+    await shareWithMember(shared.id, [TvPermissions.GOAL_CAN_WATCH_CONTENT, TvPermissions.COMPONENT_CAN_WATCH_CONTENT])
 
     const own = await createGoal(memberApi, 'Calendar own')
     const ownTask = await createTask(memberApi, own.id, { endDate: ymd(2), priorityId: 2 })

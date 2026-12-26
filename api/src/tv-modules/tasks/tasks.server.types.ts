@@ -91,6 +91,8 @@ export const TaskArkTypeFetchTasksNew = type({
     'dateTo?': TaskArkTypeDay,
     // Only tasks with neither a start nor an end date
     'undated?': type('string').pipe((v) => v === 'true'),
+    // Subtasks too, each with its parent, as the calendar shows them; only where the role may watch subtasks
+    'includeSubtasks?': type('string').pipe((v) => v === 'true'),
     // Keyset paging: the tasks that come after this one in the requested order, instead of `page`.
     // Unlike an offset, it doesn't skip or repeat tasks when the ones already loaded change.
     'afterId?': TaskArkTypeNumberFromString,
@@ -102,6 +104,7 @@ export type TaskArgFetchTasksNew = typeof TaskArkTypeFetchTasksNew.infer;
 export type TasksFetchArgs = {
     criteria: TaskArgFetchTasksNew;
     searchSubtasks: boolean;
+    includeSubtasks: boolean;
 };
 
 export type TasksMatchingSubtaskIdsArgs = {
@@ -274,6 +277,15 @@ export type TaskForClientNew = TasksSchemaTypeForSelect & {
     historyId: number | null;
     subtasks: TaskForClientNew[];
     filesCount: number;
+};
+
+export type TaskParent = {
+    id: number;
+    description: string;
+};
+
+export type TaskWithParent = TaskForClientNew & {
+    parent: TaskParent | null;
 };
 
 export const TaskArkTypeDelete = type({

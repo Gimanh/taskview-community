@@ -139,6 +139,7 @@ export type CalendarFeedOwner = {
 
 export type CalendarFeedTasksArgs = {
   goalIds: number[]
+  subtaskGoalIds: number[]
   from: string
   to: string
   today: string
@@ -158,6 +159,7 @@ export type CalendarFeedTaskRow = {
   complete: boolean | null
   goalName: string | null
   orgSlug: string | null
+  parentDescription: string | null
 }
 
 export type CalendarFeedAssigneeCountsArgs = {
@@ -183,6 +185,7 @@ export type CalendarFeedLabelSet = {
   assigneesCount: string
   open: string
   untitled: string
+  subtaskOf: string
 }
 
 export type CalendarFeedMapArgs = {

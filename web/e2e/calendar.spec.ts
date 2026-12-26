@@ -82,6 +82,23 @@ test.describe('Calendar', () => {
     await expect(page.getByTestId('add-subtask-button')).toBeVisible({ timeout: 10000 })
   })
 
+  test('shows a subtask with its parent and opens it on click', async ({ page }) => {
+    const projectId = await createProjectViaApi(page, `Calendar ${Date.now()}`)
+    const parent = `Parent task ${Date.now()}`
+    const parentId = await createTaskViaApi(page, { goalId: projectId, description: parent })
+    const subtask = `Subtask ${Date.now()}`
+    const subtaskId = await createTaskViaApi(page, { goalId: projectId, description: subtask, parentId, startDate: format(new Date(), 'yyyy-MM-dd') })
+
+    await openCalendar(page, projectId)
+
+    const card = page.getByTestId(`calendar-task-${subtaskId}`)
+    await expect(card).toBeVisible()
+    await expect(card.getByTestId('calendar-task-parent')).toHaveText(parent)
+    await expect(card.getByTestId('calendar-task-parent')).toHaveAttribute('title', `Subtask of ${parent}`)
+    await card.click()
+    await expect(page.getByTestId('add-subtask-button')).toBeVisible({ timeout: 10000 })
+  })
+
   test('keeps the selected view after a reload', async ({ page }) => {
     const projectId = await createProjectViaApi(page, `Calendar ${Date.now()}`)
     await openCalendar(page, projectId)
