@@ -15,6 +15,12 @@ export const toolAnnotations = {
   writeExternal: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
 } as const satisfies Record<string, ToolAnnotations>
 
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
+
+export function inclusiveRangeEnd(to: string): string {
+  return DATE_ONLY.test(to) ? `${to}T23:59:59.999Z` : to
+}
+
 export function ok(data: unknown) {
   return { content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] }
 }

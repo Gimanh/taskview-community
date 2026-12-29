@@ -34,13 +34,45 @@ describe('tasks tools', () => {
     registerTasksTools({ server, api: mockApi({ tasks: { fetch } }) })
 
     await findTool(tools, 'list_tasks').cb({
-      goalId: 5, componentId: 10, page: 2, showCompleted: true, searchText: 'test',
+      goalId: 5, componentId: 10, page: 2, status: 'completed', searchText: 'test',
     })
     expect(captured.goalId).toBe(5)
     expect(captured.componentId).toBe(10)
     expect(captured.page).toBe(2)
     expect(captured.showCompleted).toBe(1)
+    expect(captured.ignoreCompleted).toBeUndefined()
     expect(captured.searchText).toBe('test')
+  })
+
+  it('list_tasks with status "all" returns open and completed tasks together', async () => {
+    const { server, tools } = mockServer()
+    let captured: Record<string, unknown> = {}
+    const fetch = (params: Record<string, unknown>) => {
+      captured = params
+      return Promise.resolve({ response: [], rid: `rid-${ts()}` })
+    }
+    registerTasksTools({ server, api: mockApi({ tasks: { fetch } }) })
+
+    await findTool(tools, 'list_tasks').cb({ goalId: 5, status: 'all', searchText: 'hero' })
+    expect(captured.ignoreCompleted).toBe(true)
+    expect(captured.searchText).toBe('hero')
+  })
+
+  it('list_tasks keeps the deprecated showCompleted as "completed only"', async () => {
+    const { server, tools } = mockServer()
+    let captured: Record<string, unknown> = {}
+    const fetch = (params: Record<string, unknown>) => {
+      captured = params
+      return Promise.resolve({ response: [], rid: `rid-${ts()}` })
+    }
+    registerTasksTools({ server, api: mockApi({ tasks: { fetch } }) })
+
+    await findTool(tools, 'list_tasks').cb({ goalId: 5, showCompleted: true })
+    expect(captured.showCompleted).toBe(1)
+    expect(captured.ignoreCompleted).toBeUndefined()
+
+    await findTool(tools, 'list_tasks').cb({ goalId: 5, showCompleted: true, status: 'open' })
+    expect(captured.showCompleted).toBe(0)
   })
 
   it('list_tasks applies defaults (all-tasks list, page 0, date sort ascending)', async () => {

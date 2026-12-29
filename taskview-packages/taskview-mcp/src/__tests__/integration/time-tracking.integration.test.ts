@@ -425,4 +425,41 @@ describe('time-tracking integration', () => {
     await call(tools, 'delete_time_entry', { id: billable.id }).catch(() => {})
     await call(tools, 'delete_time_entry', { id: nonBillable.id }).catch(() => {})
   })
+
+  it('treats a date-only "to" as the whole day in reports, contributors and entry lists', async () => {
+    const logged = [
+      parse(await call(tools, 'log_time', { taskId, startedAt: '2025-03-15T09:00:00Z', endedAt: '2025-03-15T10:00:00Z' })),
+      parse(await call(tools, 'log_time', { taskId, startedAt: '2025-03-31T09:00:00Z', endedAt: '2025-03-31T10:00:00Z' })),
+      parse(await call(tools, 'log_time', { taskId, startedAt: '2025-03-31T20:00:00Z', endedAt: '2025-03-31T20:30:00Z' })),
+    ] as Array<{ id: number }>
+
+    const month = parse(await call(tools, 'get_time_report', {
+      scope: 'summary', organizationId, goalIds: [goalId], from: '2025-03-01', to: '2025-03-31',
+    }))
+    expect(month.entriesCount).toBe(3)
+    expect(month.totalSeconds).toBe(9000)
+
+    const lastDay = parse(await call(tools, 'get_time_report', {
+      scope: 'summary', organizationId, goalIds: [goalId], from: '2025-03-31', to: '2025-03-31',
+    }))
+    expect(lastDay.entriesCount).toBe(2)
+    expect(lastDay.totalSeconds).toBe(5400)
+
+    const contributors = parse(await call(tools, 'get_time_contributors', {
+      organizationId, goalIds: [goalId], from: '2025-03-01', to: '2025-03-31',
+    })) as Array<{ totalSeconds: number }>
+    expect(contributors.reduce((sum, row) => sum + row.totalSeconds, 0)).toBe(9000)
+
+    const entries = parse(await call(tools, 'list_time_entries', {
+      organizationId, from: '2025-03-01', to: '2025-03-31',
+    })) as Array<{ id: number }>
+    for (const entry of logged) expect(entries.some((e) => e.id === entry.id)).toBe(true)
+
+    for (const entry of logged) await call(tools, 'delete_time_entry', { id: entry.id }).catch(() => {})
+  })
+
+  it('refuses list_time_entries without goalId, taskId or organizationId', async () => {
+    const result = await call(tools, 'list_time_entries', { from: '2025-03-01', to: '2025-03-31' })
+    expect(result.isError).toBe(true)
+  })
 })
