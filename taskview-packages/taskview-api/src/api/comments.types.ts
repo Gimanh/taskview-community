@@ -1,16 +1,46 @@
 import type { TvFile } from './files.types';
+import type { IntegrationProvider } from './integrations.types';
 
 export type TvCommentAuthor = {
     id: number;
     name: string;
 };
 
+export type TvCommentExternal = {
+    provider: IntegrationProvider;
+    login: string;
+    avatarUrl: string | null;
+    url: string | null;
+    truncated: boolean;
+};
+
+export type TvCommentOutboundStatus = 'sending' | 'posted' | 'failed' | 'deletedOnProvider';
+
+export type TvCommentOutboundError =
+    | 'no_access'
+    | 'rate_limited'
+    | 'not_found'
+    | 'too_long'
+    | 'sending_off'
+    | 'not_linked'
+    | 'provider_error'
+    | 'stalled';
+
+export type TvCommentOutbound = {
+    provider: IntegrationProvider;
+    status: TvCommentOutboundStatus;
+    url: string | null;
+    error: TvCommentOutboundError | null;
+    deleteFollows: boolean;
+};
+
 export type TvComment = {
     id: number;
     taskId: number;
     parentId: number | null;
-    // null when the author's account no longer exists
     author: TvCommentAuthor | null;
+    external: TvCommentExternal | null;
+    outbound: TvCommentOutbound | null;
     // Sanitized HTML; empty for a deleted comment
     body: string;
     createdAt: string;
@@ -65,6 +95,37 @@ export type TvCommentCreateArgs = {
     body: string;
     parentId?: number | null;
     fileIds?: string[];
+    postExternal?: boolean;
+};
+
+export type TvTaskCommentsReconcile = 'started' | 'throttled' | 'unavailable';
+
+export type TvTaskCommentsExternal = {
+    provider: IntegrationProvider;
+    issueUrl: string;
+    syncedAt: string | null;
+    canSync: boolean;
+    sending: {
+        enabled: boolean;
+        defaultOn: boolean;
+        repoPublic: boolean;
+        canPost: boolean;
+        postAs: string;
+    };
+    reconcile: TvTaskCommentsReconcile;
+};
+
+export type TvTaskCommentsSyncStatus = 'done' | 'partial' | 'failed' | 'in_progress';
+
+export type TvTaskCommentsSyncReason = 'rate_limited' | 'no_access' | 'provider_error' | 'too_many_comments' | 'budget_exceeded';
+
+export type TvTaskCommentsSyncResult = {
+    status: TvTaskCommentsSyncStatus;
+    reason: TvTaskCommentsSyncReason | null;
+    imported: number;
+    updated: number;
+    deleted: number;
+    syncedAt: string;
 };
 
 export type TvCommentUpdateArgs = {

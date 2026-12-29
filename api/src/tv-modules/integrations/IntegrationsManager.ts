@@ -36,28 +36,41 @@ import {
     type RepoItemForClient,
     type IntegrationsTasksCompleteArgs,
     type VerifyOAuthStateArgs,
+    type IntegrationsApplyCommentEventArgs,
+    type IntegrationsArgCommentSettings,
+    type IntegrationsOutcome,
+    type IntegrationsSyncResponse,
+    type IntegrationRepoVisibility,
+    type IntegrationsIssueSyncArgs,
+    type IntegrationsVisibilityFetchArgs,
 } from './types';
 import { randomBytes } from 'crypto';
+import { IntegrationsCommentEvents } from './IntegrationsCommentEvents';
+import { IntegrationsCommentSyncJob } from './IntegrationsCommentSyncJob';
+import { IntegrationsProviderAccess } from './IntegrationsProviderAccess';
+import { IntegrationsProviderError } from './IntegrationsProviderError';
+import { IntegrationsWebhookComments } from './IntegrationsWebhookComments';
 import { safeCompareHex, sha256Hex } from '../oauth/oauth.utils';
-import { getGitHubOAuthUrl, exchangeGitHubCode, fetchGitHubRepos, fetchGitHubIssues, createGitHubWebhook, deleteGitHubWebhook, revokeGitHubOAuthToken, updateGitHubIssueState, GITHUB_BASE_URL } from './providers/github.provider';
+import { getGitHubOAuthUrl, exchangeGitHubCode, fetchGitHubRepos, fetchGitHubIssues, fetchGitHubRepo, createGitHubWebhook, deleteGitHubWebhook, revokeGitHubOAuthToken, updateGitHubIssueState, GITHUB_BASE_URL } from './providers/github.provider';
 import {
     exchangeGitHubAppCode,
     fetchGitHubAppUserRepos,
     forgetGitHubAppInstallationTokens,
     getGitHubAppAuthorizeUrl,
-    getGitHubAppInstallationToken,
     getGitHubAppInstallUrl,
     isGitHubAppConfigured,
 } from './providers/github-app.provider';
-import { getGitLabOAuthUrl, exchangeGitLabCode, fetchGitLabRepos, fetchGitLabIssues, createGitLabWebhook, deleteGitLabWebhook, updateGitLabIssueState, refreshGitLabToken, GITLAB_BASE_URL } from './providers/gitlab.provider';
-import { getGiteaOAuthUrl, exchangeGiteaCode, fetchGiteaRepos, fetchGiteaIssues, createGiteaWebhook, deleteGiteaWebhook, updateGiteaIssueState, refreshGiteaToken, verifyGiteaToken, GITEA_BASE_URL } from './providers/gitea.provider';
+import { getGitLabOAuthUrl, exchangeGitLabCode, fetchGitLabRepos, fetchGitLabIssues, fetchGitLabProject, createGitLabWebhook, deleteGitLabWebhook, updateGitLabIssueState, GITLAB_BASE_URL } from './providers/gitlab.provider';
+import { getGiteaOAuthUrl, exchangeGiteaCode, fetchGiteaRepos, fetchGiteaIssues, fetchGiteaRepo, createGiteaWebhook, deleteGiteaWebhook, updateGiteaIssueState, GITEA_BASE_URL } from './providers/gitea.provider';
 import { isValidRepoFullName } from './integrations.utils';
 
 export class IntegrationsManager {
     public readonly repository: IntegrationsRepository;
+    private readonly access: IntegrationsProviderAccess;
 
     constructor(_user: AppUser) {
         this.repository = new IntegrationsRepository();
+        this.access = new IntegrationsProviderAccess();
     }
 
     async create(data: IntegrationsArgAdd): Promise<IntegrationPublic | false> {
@@ -354,6 +367,7 @@ export class IntegrationsManager {
             integrationId: integration.id,
             repoFullName: repo.fullName,
             repoExternalId: String(repo.id),
+            repoVisibility: repo.isPrivate ? 'private' : 'public',
         });
         if (result) {
             $logger.debug({ integrationId: data.integrationId, repoFullName: repo.fullName }, '[integrations] repo selected, starting sync and webhook registration');
@@ -382,6 +396,7 @@ export class IntegrationsManager {
             repoFullName: repo.full_name,
             repoExternalId: String(repo.id),
             installationId: repo.installationId,
+            repoVisibility: repo.private ? 'private' : 'public',
         });
         if (result) {
             this.syncIssues(integration.id).catch(logError);
@@ -516,7 +531,87 @@ export class IntegrationsManager {
     }
 
     private hasCredentials(integration: IntegrationsSchemaTypeForSelect): boolean {
-        return integration.authType === 'github_app' ? !!integration.installationId : !!integration.accessTokenEncrypted;
+        return this.access.hasCredentials(integration);
+    }
+
+    async applyCommentEvent(args: IntegrationsApplyCommentEventArgs): Promise<void> {
+        await new IntegrationsWebhookComments().apply(args);
+    }
+
+    async markAppCommentEventsSubscribed(integrations: IntegrationsSchemaTypeForSelect[]): Promise<void> {
+        const events = new IntegrationsCommentEvents();
+        for (const integration of integrations) await events.markSubscribed(integration);
+    }
+
+    async sync(integrationId: number): Promise<IntegrationsOutcome<IntegrationsSyncResponse>> {
+        const integration = await this.repository.fetchById(integrationId);
+        if (!integration) return { ok: false, status: 404, message: 'Integration not found' };
+        if (!integration.isActive) return { ok: false, status: 409, message: 'The integration is turned off' };
+        if (!integration.repoFullName) return { ok: false, status: 409, message: 'No repository is selected for this integration' };
+        if (!(await this.repository.claimSyncLease(integration.id))) {
+            return { ok: true, data: { synced: 0, status: 'in_progress', reason: null, tasksCreated: 0, comments: 'not_started' } };
+        }
+
+        try {
+            let tasksCreated: number;
+            let accessToken: string | null = null;
+            try {
+                accessToken = this.hasCredentials(integration) ? await this.getAccessToken(integration) : null;
+                if (!accessToken) throw new IntegrationsProviderError({ kind: 'no_access', status: null, retryAfterSeconds: null });
+                tasksCreated = await this.runIssueSync({ integration, accessToken });
+            } catch (error) {
+                const failure = IntegrationsProviderError.from(error);
+                $logger.warn({ integrationId, kind: failure.kind, status: failure.status }, '[integrations] manual sync failed');
+                const reason = failure.kind === 'no_access' || failure.kind === 'not_found' ? 'no_access' : 'provider_error';
+                return { ok: true, data: { synced: 0, status: 'failed', reason, tasksCreated: 0, comments: 'not_started' } };
+            }
+
+            await new IntegrationsCommentEvents().ensureWith({ integration, accessToken });
+            const visibility = await this.fetchVisibility({ integration, accessToken });
+            if (visibility) await this.repository.updateRepoVisibility({ integrationId, visibility });
+            const comments = await new IntegrationsCommentSyncJob().start(integration);
+            return { ok: true, data: { synced: tasksCreated, status: 'done', reason: null, tasksCreated, comments } };
+        } finally {
+            await this.repository.releaseSyncLease(integration.id);
+        }
+    }
+
+    async updateCommentSettings(args: IntegrationsArgCommentSettings): Promise<IntegrationsOutcome<IntegrationPublic>> {
+        const integration = await this.repository.fetchById(args.integrationId);
+        if (!integration) return { ok: false, status: 404, message: 'Integration not found' };
+        if (!integration.repoFullName) return { ok: false, status: 409, message: 'No repository is selected for this integration' };
+
+        const fetched = args.sendComments === true ? await this.fetchVisibility({ integration, accessToken: null }) : null;
+        const repoVisibility = fetched ?? undefined;
+        const updated = await this.repository.updateCommentSettings({
+            integrationId: integration.id,
+            sendComments: args.sendComments,
+            composerDefaultOn: args.composerDefaultOn,
+            repoVisibility,
+        });
+        if (!updated) return { ok: false, status: 404, message: 'Integration not found' };
+        return { ok: true, data: updated };
+    }
+
+    private async fetchVisibility(args: IntegrationsVisibilityFetchArgs): Promise<IntegrationRepoVisibility | null> {
+        const { integration } = args;
+        const repoFullName = integration.repoFullName;
+        if (!repoFullName) return null;
+        try {
+            const accessToken = args.accessToken ?? (await this.getAccessToken(integration));
+            if (!accessToken) return null;
+            if (integration.provider === 'gitlab') {
+                const project = await fetchGitLabProject({ accessToken, projectId: Number(integration.repoExternalId) });
+                return project.visibility === 'private' || project.visibility === 'internal' || project.visibility === 'public' ? project.visibility : null;
+            }
+            const repo = integration.provider === 'gitea'
+                ? await fetchGiteaRepo({ accessToken, repoFullName })
+                : await fetchGitHubRepo({ accessToken, repoFullName });
+            return typeof repo.private === 'boolean' ? (repo.private ? 'private' : 'public') : null;
+        } catch (err: any) {
+            $logger.warn({ integrationId: integration.id, status: err?.response?.status }, '[integrations] repository visibility could not be read');
+            return null;
+        }
     }
 
     private async registerWebhook(integrationId: number): Promise<void> {
@@ -556,18 +651,24 @@ export class IntegrationsManager {
         }
 
         $logger.debug({ integrationId, provider: integration.provider, webhookId }, '[integrations] webhook registered');
-        await this.repository.updateWebhook(integrationId, webhookId, encrypt(webhookSecret));
+        await this.repository.updateWebhook({ integrationId, webhookId, webhookSecretEncrypted: encrypt(webhookSecret), commentEvents: 'subscribed' });
     }
 
     async syncIssues(integrationId: number): Promise<number> {
         const integration = await this.repository.fetchById(integrationId);
-        if (!integration || !this.hasCredentials(integration) || !integration.repoFullName) return 0;
-
+        if (!integration || !integration.isActive || !this.hasCredentials(integration) || !integration.repoFullName) return 0;
         const accessToken = await this.getAccessToken(integration);
         if (!accessToken) {
             $logger.error({ integrationId, provider: integration.provider }, '[integrations] syncIssues failed: no access token');
             return 0;
         }
+        return this.runIssueSync({ integration, accessToken });
+    }
+
+    private async runIssueSync(args: IntegrationsIssueSyncArgs): Promise<number> {
+        const { integration, accessToken } = args;
+        const integrationId = integration.id;
+        if (!integration.repoFullName) throw new IntegrationsProviderError({ kind: 'no_access', status: null, retryAfterSeconds: null });
 
         const since = integration.lastSyncedAt?.toISOString();
         $logger.debug({ integrationId, provider: integration.provider, repo: integration.repoFullName, since: since ?? 'full sync' }, '[integrations] syncIssues start');
@@ -760,62 +861,6 @@ export class IntegrationsManager {
     }
 
     private async getAccessToken(integration: IntegrationsSchemaTypeForSelect): Promise<string | null> {
-        if (integration.authType === 'github_app') {
-            if (!integration.installationId || !integration.repoExternalId) return null;
-            try {
-                return await getGitHubAppInstallationToken({
-                    installationId: integration.installationId,
-                    repositoryId: integration.repoExternalId,
-                });
-            } catch (err: any) {
-                $logger.error({ integrationId: integration.id, status: err?.response?.status, message: err?.message }, '[integrations] GitHub App installation token request failed');
-                return null;
-            }
-        }
-
-        if (!integration.accessTokenEncrypted) return null;
-
-        const accessToken = decrypt(integration.accessTokenEncrypted);
-
-        const hasExpiringToken = integration.provider === 'gitlab' || integration.provider === 'gitea';
-        if (!hasExpiringToken || !integration.refreshTokenEncrypted) {
-            return accessToken;
-        }
-
-        // Try the current token, refresh on 401
-        try {
-            if (integration.provider === 'gitea') {
-                await verifyGiteaToken(accessToken);
-            } else {
-                const axios = (await import('axios')).default;
-                const gitlabApiUrl = process.env.GITLAB_API_URL || 'https://gitlab.com/api/v4';
-                await axios.get(`${gitlabApiUrl}/user`, {
-                    headers: { Authorization: `Bearer ${accessToken}` },
-                });
-            }
-            return accessToken;
-        } catch (err: any) {
-            if (err?.response?.status !== 401) return accessToken;
-            $logger.debug({ integrationId: integration.id, provider: integration.provider }, '[integrations] token expired (401), refreshing');
-        }
-
-        // Token expired, refresh it
-        try {
-            const refreshToken = decrypt(integration.refreshTokenEncrypted);
-            const tokens = integration.provider === 'gitea'
-                ? await refreshGiteaToken(refreshToken)
-                : await refreshGitLabToken(refreshToken);
-            await this.repository.updateTokens(
-                integration.id,
-                encrypt(tokens.accessToken),
-                encrypt(tokens.refreshToken),
-            );
-            $logger.debug({ integrationId: integration.id, provider: integration.provider }, '[integrations] token refreshed successfully');
-            return tokens.accessToken;
-        } catch (err) {
-            $logger.error({ integrationId: integration.id, provider: integration.provider, err }, '[integrations] token refresh failed');
-            return null;
-        }
+        return this.access.getAccessToken(integration);
     }
-
 }

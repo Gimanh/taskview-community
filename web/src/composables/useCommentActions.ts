@@ -8,6 +8,7 @@ import { commentFirstLine } from '@/helpers/commentText'
 import { useCommentsStore } from '@/stores/comments.store'
 import { useTasksStore } from '@/stores/tasks.store'
 import { useTaskDetailPanel } from '@/composables/useTaskDetailPanel'
+import { useCommentAuthorName } from '@/composables/useCommentDisplayAuthor'
 import type { CommentsSetMarkArgs } from '@/types/comments.types'
 
 export function useCommentActions() {
@@ -17,6 +18,7 @@ export function useCommentActions() {
   const commentsStore = useCommentsStore()
   const tasksStore = useTasksStore()
   const { openTask } = useTaskDetailPanel()
+  const { plainNameOf } = useCommentAuthorName()
   const busy = ref(false)
 
   async function setMark(args: CommentsSetMarkArgs) {
@@ -32,7 +34,7 @@ export function useCommentActions() {
     const draft = {
       goalId: source.goalId,
       goalListId: source.goalListId,
-      description: commentFirstLine(comment.body) || t('comments.taskTitleFallback', { name: comment.author?.name ?? t('comments.deletedUser') }),
+      description: commentFirstLine(comment.body) || t('comments.taskTitleFallback', { name: plainNameOf(comment) }),
       note: comment.body,
     }
 

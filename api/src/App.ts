@@ -90,6 +90,14 @@ export default class App {
 
     private initializeMiddlewares() {
         this.app.use(cookieParser());
+        // Provider webhooks carry a whole issue plus a comment; mounted first, so this parser keeps their raw body
+        // for the signature check (inside a mounted path req.url no longer contains /webhook/)
+        this.app.use('/module/integrations/webhook', express.json({
+            limit: '1mb',
+            verify: (req: any, _res, buf) => {
+                req.rawBody = buf;
+            },
+        }));
         this.app.use(express.json({
             // RFC 7644 §3.1: SCIM clients (Entra ID, Okta, OneLogin) send application/scim+json
             type: ['application/json', 'application/scim+json'],

@@ -25,8 +25,16 @@ describe('CommentBodySanitizer', () => {
         expect(html).not.toContain('data:');
         expect(html).not.toContain('evil.test');
         expect(html).not.toContain('onclick');
-        expect(html).toContain('<a href="https://ok.test" target="_blank" rel="noopener noreferrer nofollow">d</a>');
+        expect(html).toContain('<a href="https://ok.test/" target="_blank" rel="noopener noreferrer nofollow">d</a>');
         expect(html).toContain('<a href="mailto:a@b.c" target="_blank" rel="noopener noreferrer nofollow">e</a>');
+    });
+
+    it('B14 drops http: and https: targets without // and stores the normalised URL', () => {
+        const { html } = clean('<p><a href="https:relative">a</a><a href="http:evil.test">b</a><a href="https:/x.test">c</a><a href="HTTPS://Ok.TEST/a/../b">d</a></p>');
+        expect(html).not.toContain('relative');
+        expect(html).not.toContain('evil.test');
+        expect(html).not.toContain('https:/x.test');
+        expect([...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual(['https://ok.test/b']);
     });
 
     it('keeps a mention of a known user and writes the name itself', () => {

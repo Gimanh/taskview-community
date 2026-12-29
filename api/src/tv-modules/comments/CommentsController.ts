@@ -23,10 +23,23 @@ export default class CommentsController {
         forbidden: 403,
         invalid: 400,
         rate_limited: 429,
+        read_only: 409,
+        external_forbidden: 403,
+        external_unavailable: 409,
+        external_rate_limited: 429,
+        not_linked: 409,
+        integration_off: 409,
+        conflict: 409,
+        sync_throttled: 429,
     };
 
     private sendResult<T>(res: Response, result: CommentResult<T>) {
         if (result.ok) return res.tvJson(result.data);
+        if (result.code === 'sync_throttled') {
+            const retryAfterSeconds = result.retryAfterSeconds ?? 60;
+            res.setHeader('Retry-After', String(retryAfterSeconds));
+            return res.status(429).json({ retryAfterSeconds });
+        }
         return res.status(CommentsController.STATUS_BY_CODE[result.code]).send(result.message ?? result.code);
     }
 
@@ -78,6 +91,7 @@ export default class CommentsController {
                 body: body.body,
                 parentId: body.parentId ?? null,
                 fileIds: body.fileIds ?? [],
+                postExternal: body.postExternal === true,
             })
         );
     });
@@ -156,5 +170,23 @@ export default class CommentsController {
         const params = CommentArkTypeTaskIdParam(req.params);
         if (params instanceof type.errors) return res.status(400).send(params.summary);
         return this.sendResult(res, await req.appUser.commentsManager.mentionable(params.taskId));
+    });
+
+    external = this.safely(async (req, res) => {
+        const params = CommentArkTypeTaskIdParam(req.params);
+        if (params instanceof type.errors) return res.status(400).send(params.summary);
+        return this.sendResult(res, await req.appUser.commentsManager.external(params.taskId));
+    });
+
+    syncExternal = this.safely(async (req, res) => {
+        const params = CommentArkTypeTaskIdParam(req.params);
+        if (params instanceof type.errors) return res.status(400).send(params.summary);
+        return this.sendResult(res, await req.appUser.commentsManager.syncExternal(params.taskId));
+    });
+
+    retryExternal = this.safely(async (req, res) => {
+        const params = CommentArkTypeCommentIdParam(req.params);
+        if (params instanceof type.errors) return res.status(400).send(params.summary);
+        return this.sendResult(res, await req.appUser.commentsManager.retryExternal(params.commentId));
     });
 }

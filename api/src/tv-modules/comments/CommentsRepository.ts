@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, exists, gt, inArray, isNotNull, isNull, lt, max, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, gt, inArray, isNotNull, isNull, lt, max, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import {
     CollaborationPermissionsToRoleSchema,
@@ -6,6 +6,7 @@ import {
     CollaborationUsersSchema,
     CollaborationUsersToGoalsSchema,
     CollaborationUsersToRolesSchema,
+    CommentExternalActionsSchema,
     CommentFilesSchema,
     CommentMentionsSchema,
     CommentTaskStatesSchema,
@@ -25,11 +26,14 @@ import {
     COMMENT_MAX_REPLIES,
     type CommentAssigneeArgs,
     type CommentAudience,
+    type CommentCountActionsArgs,
     type CommentAutoSubscribeArgs,
     type CommentFileRow,
     type CommentInsertArgs,
     type CommentInsertResult,
+    type CommentRecordActionArgs,
     type CommentRootsArgs,
+    type CommentRowInTxArgs,
     type CommentNotifiedArgs,
     type CommentPermissionHoldersArgs,
     type CommentListMarkedArgs,
@@ -51,6 +55,8 @@ export class CommentsRepository {
         pinned: { at: CommentsSchema.pinnedAt },
         decision: { at: CommentsSchema.decidedAt },
     } as const;
+
+    private static readonly HOUR_SECONDS = 3600;
 
     private readonly db = Database.getInstance();
 
@@ -124,6 +130,11 @@ export class CommentsRepository {
                     .where(and(eq(CommentsSchema.authorId, args.authorId), gt(CommentsSchema.createdAt, new Date(Date.now() - 60_000))));
                 if (Number(recent?.value ?? 0) >= args.rateLimitPerMinute) return { ok: false, reason: 'rate_limited' };
             }
+            // Counted under the author's row lock above, so parallel posts cannot all slip under the cap
+            if (args.outbound && args.outbound.ratePerHour > 0) {
+                const sent = await this.countActions({ tx, userId: args.authorId, kind: 'send', seconds: CommentsRepository.HOUR_SECONDS });
+                if (sent >= args.outbound.ratePerHour) return { ok: false, reason: 'external_rate_limited' };
+            }
 
             if (args.parentId !== null) {
                 const [parent] = await tx.select().from(CommentsSchema).where(eq(CommentsSchema.id, args.parentId)).for('no key update');
@@ -138,7 +149,22 @@ export class CommentsRepository {
 
             const [row] = await tx
                 .insert(CommentsSchema)
-                .values({ taskId: args.taskId, authorId: args.authorId, parentId: args.parentId, body: args.body, bodyText: args.bodyText })
+                .values({
+                    taskId: args.taskId,
+                    authorId: args.authorId,
+                    parentId: args.parentId,
+                    body: args.body,
+                    bodyText: args.bodyText,
+                    ...(args.outbound
+                        ? {
+                            origin: 'taskview' as const,
+                            provider: args.outbound.provider,
+                            outboundStatus: 'pending' as const,
+                            outboundIntegrationId: args.outbound.integrationId,
+                            outboundQueuedAt: new Date(),
+                        }
+                        : {}),
+                })
                 .returning();
             if (args.mentionedUserIds.length > 0) {
                 await tx.insert(CommentMentionsSchema).values(args.mentionedUserIds.map((userId) => ({ commentId: row.id, userId })));
@@ -146,18 +172,36 @@ export class CommentsRepository {
             if (args.fileIds.length > 0) {
                 await tx.insert(CommentFilesSchema).values(args.fileIds.map((fileId) => ({ commentId: row.id, fileId })));
             }
+            if (args.outbound) await this.recordAction({ tx, userId: args.authorId, kind: 'send' });
             return { ok: true, row };
         });
     }
 
-    async update(args: CommentUpdateRowArgs): Promise<CommentUpdateRowResult | null> {
+    async update(args: CommentUpdateRowArgs): Promise<CommentUpdateRowResult | null | 'external_rate_limited'> {
         return this.db.dbDrizzle.transaction(async (tx) => {
+            // The author's row is locked before the comment's, in the same order as insert, so an edit and a reply never deadlock
+            const [author] = await tx.select({ authorId: CommentsSchema.authorId }).from(CommentsSchema).where(eq(CommentsSchema.id, args.commentId));
+            if (author?.authorId) {
+                await tx.select({ id: UsersSchema.id }).from(UsersSchema).where(eq(UsersSchema.id, author.authorId)).for('no key update');
+            }
             const [locked] = await tx.select().from(CommentsSchema).where(eq(CommentsSchema.id, args.commentId)).for('update');
             if (!locked || locked.deletedAt !== null) return null;
+            if (args.bumpOutboundVersion && locked.authorId !== null) {
+                if (args.externalRatePerHour > 0) {
+                    const sent = await this.countActions({ tx, userId: locked.authorId, kind: 'send', seconds: CommentsRepository.HOUR_SECONDS });
+                    if (sent >= args.externalRatePerHour) return 'external_rate_limited';
+                }
+                await this.recordAction({ tx, userId: locked.authorId, kind: 'send' });
+            }
 
             const [row] = await tx
                 .update(CommentsSchema)
-                .set({ body: args.body, bodyText: args.bodyText, editedAt: new Date() })
+                .set({
+                    body: args.body,
+                    bodyText: args.bodyText,
+                    editedAt: new Date(),
+                    ...(args.bumpOutboundVersion ? { outboundVersion: sql`${CommentsSchema.outboundVersion} + 1`, outboundQueuedAt: new Date() } : {}),
+                })
                 .where(eq(CommentsSchema.id, args.commentId))
                 .returning();
 
@@ -188,11 +232,36 @@ export class CommentsRepository {
             if (!locked || locked.deletedAt !== null) return false;
 
             await tx.update(CommentsSchema).set({ body: '', bodyText: '', deletedAt: new Date(), pinnedAt: null, pinnedBy: null, decidedAt: null, decidedBy: null }).where(eq(CommentsSchema.id, commentId));
-            await tx.delete(CommentMentionsSchema).where(eq(CommentMentionsSchema.commentId, commentId));
-            await tx.delete(CommentFilesSchema).where(eq(CommentFilesSchema.commentId, commentId));
-            await tx.delete(NotificationsSchema).where(eq(NotificationsSchema.commentId, commentId));
+            await this.clearDependents({ tx, commentId });
             return true;
         });
+    }
+
+    async countActions(args: CommentCountActionsArgs): Promise<number> {
+        const [row] = await args.tx
+            .select({ value: count() })
+            .from(CommentExternalActionsSchema)
+            .where(
+                and(
+                    eq(CommentExternalActionsSchema.userId, args.userId),
+                    eq(CommentExternalActionsSchema.kind, args.kind),
+                    gt(CommentExternalActionsSchema.createdAt, sql`now() - make_interval(secs => ${args.seconds})`),
+                ),
+            );
+        return Number(row?.value ?? 0);
+    }
+
+    async recordAction(args: CommentRecordActionArgs): Promise<void> {
+        await args.tx
+            .delete(CommentExternalActionsSchema)
+            .where(and(eq(CommentExternalActionsSchema.userId, args.userId), lt(CommentExternalActionsSchema.createdAt, sql`now() - interval '1 day'`)));
+        await args.tx.insert(CommentExternalActionsSchema).values({ userId: args.userId, kind: args.kind });
+    }
+
+    async clearDependents(args: CommentRowInTxArgs): Promise<void> {
+        await args.tx.delete(CommentMentionsSchema).where(eq(CommentMentionsSchema.commentId, args.commentId));
+        await args.tx.delete(CommentFilesSchema).where(eq(CommentFilesSchema.commentId, args.commentId));
+        await args.tx.delete(NotificationsSchema).where(eq(NotificationsSchema.commentId, args.commentId));
     }
 
     async listMarked(args: CommentListMarkedArgs): Promise<CommentsSchemaTypeForSelect[]> {

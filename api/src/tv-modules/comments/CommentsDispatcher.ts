@@ -7,7 +7,16 @@ import { getNotificationService } from '../notifications/NotificationService';
 import { NotificationType } from '../notifications/types';
 import { CommentsManager } from './CommentsManager';
 import { CommentsRepository } from './CommentsRepository';
-import { COMMENTS_RT_EVENT, CommentEvents, type CommentDecidedPayload, type CommentNotifyArgs, type CommentRealtimeArgs } from './types';
+import {
+    COMMENT_SYNCED_MAX_ROOT_IDS,
+    COMMENTS_RT_EVENT,
+    COMMENTS_SYNCED_RT_EVENT,
+    CommentEvents,
+    type CommentDecidedPayload,
+    type CommentExternalChangedPayload,
+    type CommentNotifyArgs,
+    type CommentRealtimeArgs,
+} from './types';
 
 export class CommentsDispatcher implements Dispatcher {
     private readonly repository = new CommentsRepository();
@@ -31,6 +40,7 @@ export class CommentsDispatcher implements Dispatcher {
             await this.publish({ goalId: data.goalId, taskId: data.taskId, commentId: data.commentId, parentId: data.parentId, kind: 'decided' });
             if (data.decided) await this.notifyDecision(data);
         });
+        eventBus.on(CommentEvents.ExternalChanged, (data) => this.publishSynced(data));
     }
 
     async registerWorkers(): Promise<void> { }
@@ -43,6 +53,28 @@ export class CommentsDispatcher implements Dispatcher {
             await centrifugo.broadcastToUsers({ userIds: [...viewers], event: COMMENTS_RT_EVENT, data: { ...args } });
         } catch (err) {
             $logger.error(err, '[CommentsDispatcher] real-time publish failed');
+        }
+    }
+
+    private async publishSynced(args: CommentExternalChangedPayload): Promise<void> {
+        const centrifugo = getCentrifugoClient();
+        if (!centrifugo.isEnabled()) return;
+        try {
+            const viewers = await this.viewerIds(args.goalId);
+            const rootIds = [...new Set(args.rootIds)];
+            await centrifugo.broadcastToUsers({
+                userIds: [...viewers],
+                event: COMMENTS_SYNCED_RT_EVENT,
+                data: {
+                    event: COMMENTS_SYNCED_RT_EVENT,
+                    goalId: args.goalId,
+                    taskId: args.taskId,
+                    rootIds: rootIds.length > COMMENT_SYNCED_MAX_ROOT_IDS ? null : rootIds,
+                    marksChanged: args.marksChanged,
+                },
+            });
+        } catch (err) {
+            $logger.error(err, '[CommentsDispatcher] real-time sync publish failed');
         }
     }
 

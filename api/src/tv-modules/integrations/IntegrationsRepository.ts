@@ -1,14 +1,31 @@
-import { and, eq, inArray, ne, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, inArray, lt, ne, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { GoalsSchema, IntegrationsSchema, IntegrationTaskMapSchema, OrganizationsSchema, TasksSchema, UsersSchema, type IntegrationsSchemaTypeForSelect, type IntegrationTaskMapSchemaTypeForSelect } from 'taskview-db-schemas';
 import { Database } from '../../modules/db';
 import { callWithCatch } from '../../utils/helpers';
+import {
+    INTEGRATIONS_COMMENT_SYNC_STALE_MS,
+    type IntegrationPublicRow,
+    type IntegrationsClaimArgs,
+    type IntegrationsCommentEventsArgs,
+    type IntegrationsCommentSettingsUpdate,
+    type IntegrationsCommentSyncFinishArgs,
+    type IntegrationsCommentSyncProgressArgs,
+    type IntegrationsCommentSyncRunArgs,
+    type IntegrationsJobMappingsArgs,
+    type IntegrationsManualRetry,
+    type IntegrationsMappedIssueArgs,
+    type IntegrationsMappedTask,
+    type IntegrationsStartCommentSyncArgs,
+    type IntegrationsUpdateRepoArgs,
+    type IntegrationsUpdateWebhookArgs,
+    type IntegrationsVisibilityArgs,
+} from './types';
 import type {
     GitHubAppInstallationRepoArgs,
     GitHubAppInstallationReposArgs,
     IntegrationPublic,
     IntegrationsArgAdd,
     IntegrationsArgDelete,
-    IntegrationsArgSelectRepo,
     IntegrationsArgToggle,
     IntegrationsConnectGitHubAppRepoArgs,
     IntegrationsCreateWithTokenArgs,
@@ -32,7 +49,20 @@ export class IntegrationsRepository {
         isActive: IntegrationsSchema.isActive,
         createdAt: IntegrationsSchema.createdAt,
         updatedAt: IntegrationsSchema.updatedAt,
+        commentEvents: IntegrationsSchema.commentEvents,
+        commentsOutboundEnabled: IntegrationsSchema.commentsOutboundEnabled,
+        commentsOutboundDefaultOn: IntegrationsSchema.commentsOutboundDefaultOn,
+        repoVisibility: IntegrationsSchema.repoVisibility,
+        commentsSyncState: IntegrationsSchema.commentsSyncState,
+        commentsSyncStartedAt: IntegrationsSchema.commentsSyncStartedAt,
+        commentsSyncHeartbeatAt: IntegrationsSchema.commentsSyncHeartbeatAt,
+        commentsSyncFinishedAt: IntegrationsSchema.commentsSyncFinishedAt,
+        commentsSyncResult: IntegrationsSchema.commentsSyncResult,
     };
+    // Longer than a job run's whole budget, so a reconcile inside a run never loses its lease midway
+    private static readonly LEASE_MS = 6 * 60 * 1000;
+    static readonly JOB_RUN_LEASE_MS = 6 * 60 * 1000;
+    private static readonly THROTTLE_MS: Record<'open' | 'manual', number> = { open: 10 * 60 * 1000, manual: 60 * 1000 };
 
     constructor() {
         this.db = Database.getInstance();
@@ -47,7 +77,7 @@ export class IntegrationsRepository {
             }).returning(this.publicColumns)
         );
         if (!result) return false;
-        return result[0];
+        return this.toPublic(result[0]);
     }
 
     async delete(data: IntegrationsArgDelete): Promise<boolean> {
@@ -65,8 +95,8 @@ export class IntegrationsRepository {
                 .where(eq(IntegrationsSchema.id, data.id))
                 .returning(this.publicColumns)
         );
-        if (!result) return false;
-        return result[0];
+        if (!result || result.length === 0) return false;
+        return this.toPublic(result[0]);
     }
 
     async fetchByProjectId(projectId: number): Promise<IntegrationPublic[]> {
@@ -75,7 +105,7 @@ export class IntegrationsRepository {
                 .where(eq(IntegrationsSchema.projectId, projectId))
         );
         if (!result) return [];
-        return result;
+        return result.map((row) => this.toPublic(row));
     }
 
     async fetchById(id: number): Promise<IntegrationsSchemaTypeForSelect | undefined> {
@@ -116,12 +146,13 @@ export class IntegrationsRepository {
         return !!result && result.length > 0;
     }
 
-    async updateRepo(data: IntegrationsArgSelectRepo): Promise<IntegrationPublic | false> {
+    async updateRepo(data: IntegrationsUpdateRepoArgs): Promise<IntegrationPublic | false> {
         const result = await callWithCatch(() =>
             this.db.dbDrizzle.update(IntegrationsSchema)
                 .set({
                     repoFullName: data.repoFullName,
                     repoExternalId: data.repoExternalId,
+                    repoVisibility: data.repoVisibility,
                     updatedAt: new Date(),
                 })
                 .where(
@@ -134,7 +165,7 @@ export class IntegrationsRepository {
                 .returning(this.publicColumns)
         );
         if (!result || result.length === 0) return false;
-        return result[0];
+        return this.toPublic(result[0]);
     }
 
     async connectGitHubAppRepo(args: IntegrationsConnectGitHubAppRepoArgs): Promise<IntegrationPublic | false> {
@@ -144,6 +175,7 @@ export class IntegrationsRepository {
                     repoFullName: args.repoFullName,
                     repoExternalId: args.repoExternalId,
                     installationId: args.installationId,
+                    repoVisibility: args.repoVisibility,
                     accessTokenEncrypted: null,
                     refreshTokenEncrypted: null,
                     updatedAt: new Date(),
@@ -158,7 +190,7 @@ export class IntegrationsRepository {
                 .returning(this.publicColumns)
         );
         if (!result || result.length === 0) return false;
-        return result[0];
+        return this.toPublic(result[0]);
     }
 
     async switchToGitHubApp(args: IntegrationsSwitchToGitHubAppArgs): Promise<boolean> {
@@ -337,11 +369,16 @@ export class IntegrationsRepository {
         return !!result;
     }
 
-    async updateWebhook(integrationId: number, webhookId: string, webhookSecretEncrypted: string): Promise<boolean> {
+    async updateWebhook(args: IntegrationsUpdateWebhookArgs): Promise<boolean> {
         const result = await callWithCatch(() =>
             this.db.dbDrizzle.update(IntegrationsSchema)
-                .set({ webhookId, webhookSecretEncrypted, updatedAt: new Date() })
-                .where(eq(IntegrationsSchema.id, integrationId))
+                .set({
+                    webhookId: args.webhookId,
+                    webhookSecretEncrypted: args.webhookSecretEncrypted,
+                    commentEvents: args.commentEvents,
+                    updatedAt: new Date(),
+                })
+                .where(eq(IntegrationsSchema.id, args.integrationId))
         );
         return !!result;
     }
@@ -531,4 +568,218 @@ export class IntegrationsRepository {
         return result[0].login;
     }
 
+    private isRun(runStartedAt: Date) {
+        return sql`date_trunc('milliseconds', ${IntegrationsSchema.commentsSyncStartedAt}) = ${runStartedAt.toISOString()}::timestamp`;
+    }
+
+    private toPublic(row: IntegrationPublicRow): IntegrationPublic {
+        const result = row.commentsSyncResult;
+        const stale = row.commentsSyncState === 'running'
+            && (!row.commentsSyncHeartbeatAt || row.commentsSyncHeartbeatAt.getTime() < Date.now() - INTEGRATIONS_COMMENT_SYNC_STALE_MS);
+        return {
+            id: row.id,
+            provider: row.provider,
+            authType: row.authType,
+            repoFullName: row.repoFullName,
+            repoExternalId: row.repoExternalId,
+            projectId: row.projectId,
+            isActive: row.isActive,
+            createdAt: row.createdAt,
+            updatedAt: row.updatedAt,
+            commentEvents: row.commentEvents,
+            commentSettings: { sendComments: row.commentsOutboundEnabled, composerDefaultOn: row.commentsOutboundDefaultOn },
+            repoVisibility: row.repoVisibility,
+            commentSync: {
+                state: stale ? 'failed' : row.commentsSyncState,
+                startedAt: row.commentsSyncStartedAt,
+                finishedAt: row.commentsSyncFinishedAt,
+                issuesDone: result?.issuesDone ?? 0,
+                issuesTotal: result?.issuesTotal ?? 0,
+                imported: result?.imported ?? 0,
+                updated: result?.updated ?? 0,
+                deleted: result?.deleted ?? 0,
+                reason: stale ? 'interrupted' : (result?.reason ?? null),
+            },
+        };
+    }
+
+    async fetchPublicById(id: number): Promise<IntegrationPublic | null> {
+        const [row] = await this.db.dbDrizzle.select(this.publicColumns).from(IntegrationsSchema).where(eq(IntegrationsSchema.id, id));
+        return row ? this.toPublic(row) : null;
+    }
+
+    async updateCommentSettings(args: IntegrationsCommentSettingsUpdate): Promise<IntegrationPublic | null> {
+        const [row] = await this.db.dbDrizzle.update(IntegrationsSchema)
+            .set({
+                ...(args.sendComments !== undefined ? { commentsOutboundEnabled: args.sendComments } : {}),
+                ...(args.composerDefaultOn !== undefined ? { commentsOutboundDefaultOn: args.composerDefaultOn } : {}),
+                ...(args.repoVisibility !== undefined ? { repoVisibility: args.repoVisibility } : {}),
+                updatedAt: new Date(),
+            })
+            .where(eq(IntegrationsSchema.id, args.integrationId))
+            .returning(this.publicColumns);
+        return row ? this.toPublic(row) : null;
+    }
+
+    async updateRepoVisibility(args: IntegrationsVisibilityArgs): Promise<void> {
+        await this.db.dbDrizzle.update(IntegrationsSchema)
+            .set({ repoVisibility: args.visibility })
+            .where(eq(IntegrationsSchema.id, args.integrationId));
+    }
+
+    async updateCommentEvents(args: IntegrationsCommentEventsArgs): Promise<void> {
+        await this.db.dbDrizzle.update(IntegrationsSchema)
+            .set({ commentEvents: args.commentEvents })
+            .where(eq(IntegrationsSchema.id, args.integrationId));
+    }
+
+    async claimSyncLease(integrationId: number): Promise<boolean> {
+        const rows = await this.db.dbDrizzle.update(IntegrationsSchema)
+            .set({ syncLockedUntil: sql`now() + interval '5 minutes'` })
+            .where(and(
+                eq(IntegrationsSchema.id, integrationId),
+                or(isNull(IntegrationsSchema.syncLockedUntil), lt(IntegrationsSchema.syncLockedUntil, sql`now()`)),
+            ))
+            .returning({ id: IntegrationsSchema.id });
+        return rows.length > 0;
+    }
+
+    async releaseSyncLease(integrationId: number): Promise<void> {
+        await this.db.dbDrizzle.update(IntegrationsSchema).set({ syncLockedUntil: null }).where(eq(IntegrationsSchema.id, integrationId));
+    }
+
+    async fetchMappedTaskForIssue(args: IntegrationsMappedIssueArgs): Promise<IntegrationsMappedTask | null> {
+        const [row] = await this.db.dbDrizzle
+            .select({ mapping: IntegrationTaskMapSchema, integration: IntegrationsSchema, goalId: TasksSchema.goalId })
+            .from(IntegrationTaskMapSchema)
+            .innerJoin(IntegrationsSchema, eq(IntegrationsSchema.id, IntegrationTaskMapSchema.integrationId))
+            .innerJoin(TasksSchema, and(eq(TasksSchema.id, IntegrationTaskMapSchema.taskId), eq(TasksSchema.goalId, IntegrationsSchema.projectId)))
+            .where(and(eq(IntegrationTaskMapSchema.integrationId, args.integrationId), eq(IntegrationTaskMapSchema.issueNumber, args.issueNumber)))
+            .limit(1);
+        return row ?? null;
+    }
+
+    async fetchMappedTask(taskId: number): Promise<IntegrationsMappedTask | null> {
+        const [row] = await this.db.dbDrizzle
+            .select({ mapping: IntegrationTaskMapSchema, integration: IntegrationsSchema, goalId: TasksSchema.goalId })
+            .from(IntegrationTaskMapSchema)
+            .innerJoin(IntegrationsSchema, eq(IntegrationsSchema.id, IntegrationTaskMapSchema.integrationId))
+            .innerJoin(TasksSchema, and(eq(TasksSchema.id, IntegrationTaskMapSchema.taskId), eq(TasksSchema.goalId, IntegrationsSchema.projectId)))
+            .where(eq(IntegrationTaskMapSchema.taskId, taskId))
+            .limit(1);
+        return row ?? null;
+    }
+
+    async claimReconcile(args: IntegrationsClaimArgs): Promise<Date | null> {
+        const leaseFree = or(isNull(IntegrationTaskMapSchema.commentsSyncLeaseUntil), lt(IntegrationTaskMapSchema.commentsSyncLeaseUntil, sql`now()`));
+        const throttle = args.kind === 'job'
+            ? undefined
+            : (() => {
+                const column = args.kind === 'open' ? IntegrationTaskMapSchema.commentsSyncedAt : IntegrationTaskMapSchema.commentsManualSyncedAt;
+                const ms = IntegrationsRepository.THROTTLE_MS[args.kind];
+                return or(isNull(column), lt(column, sql`now() - make_interval(secs => ${ms / 1000})`));
+            })();
+        const rows = await this.db.dbDrizzle.update(IntegrationTaskMapSchema)
+            .set({
+                commentsSyncedAt: sql`now()`,
+                commentsSyncLeaseUntil: sql`now() + make_interval(secs => ${IntegrationsRepository.LEASE_MS / 1000})`,
+                ...(args.kind === 'manual' ? { commentsManualSyncedAt: sql`now()` } : {}),
+            })
+            .where(and(eq(IntegrationTaskMapSchema.id, args.mappingId), leaseFree, throttle))
+            .returning({ syncedAt: IntegrationTaskMapSchema.commentsSyncedAt });
+        return rows[0]?.syncedAt ?? null;
+    }
+
+    async releaseReconcile(mappingId: number): Promise<void> {
+        await this.db.dbDrizzle.update(IntegrationTaskMapSchema)
+            .set({ commentsSyncLeaseUntil: null })
+            .where(eq(IntegrationTaskMapSchema.id, mappingId));
+    }
+
+    async manualRetry(mappingId: number): Promise<IntegrationsManualRetry> {
+        const [row] = await this.db.dbDrizzle
+            .select({
+                leaseBusy: sql<boolean>`coalesce(${IntegrationTaskMapSchema.commentsSyncLeaseUntil} > now(), false)`,
+                retryAfterSeconds: sql<number>`greatest(1, ceil(${IntegrationsRepository.THROTTLE_MS.manual / 1000} - extract(epoch from (now() - coalesce(${IntegrationTaskMapSchema.commentsManualSyncedAt}, now() - interval '1 day')))))::int`,
+            })
+            .from(IntegrationTaskMapSchema)
+            .where(eq(IntegrationTaskMapSchema.id, mappingId));
+        return { leaseBusy: row?.leaseBusy ?? false, retryAfterSeconds: Number(row?.retryAfterSeconds ?? 1) };
+    }
+
+    async countMappings(integrationId: number): Promise<number> {
+        const [row] = await this.db.dbDrizzle.select({ value: count() }).from(IntegrationTaskMapSchema)
+            .where(eq(IntegrationTaskMapSchema.integrationId, integrationId));
+        return Number(row?.value ?? 0);
+    }
+
+    async startCommentSync(args: IntegrationsStartCommentSyncArgs): Promise<Date | null> {
+        const rows = await this.db.dbDrizzle.update(IntegrationsSchema)
+            .set({
+                commentsSyncState: 'running',
+                // Millisecond precision on purpose: the run is later matched by this value, round-tripped through JSON
+                commentsSyncStartedAt: new Date(),
+                commentsSyncHeartbeatAt: sql`now()`,
+                commentsSyncFinishedAt: null,
+                commentsSyncCursor: null,
+                commentsSyncResult: { issuesDone: 0, issuesTotal: args.issuesTotal, imported: 0, updated: 0, deleted: 0, skippedIssues: 0, reason: null },
+            })
+            .where(and(
+                eq(IntegrationsSchema.id, args.integrationId),
+                or(
+                    isNull(IntegrationsSchema.commentsSyncState),
+                    ne(IntegrationsSchema.commentsSyncState, 'running'),
+                    isNull(IntegrationsSchema.commentsSyncHeartbeatAt),
+                    lt(IntegrationsSchema.commentsSyncHeartbeatAt, sql`now() - make_interval(secs => ${INTEGRATIONS_COMMENT_SYNC_STALE_MS / 1000})`),
+                ),
+            ))
+            .returning({ startedAt: IntegrationsSchema.commentsSyncStartedAt });
+        return rows[0]?.startedAt ?? null;
+    }
+
+    async fetchJobMappings(args: IntegrationsJobMappingsArgs): Promise<IntegrationTaskMapSchemaTypeForSelect[]> {
+        const rows = await this.db.dbDrizzle.select({ mapping: IntegrationTaskMapSchema }).from(IntegrationTaskMapSchema)
+            .innerJoin(TasksSchema, and(eq(TasksSchema.id, IntegrationTaskMapSchema.taskId), eq(TasksSchema.goalId, args.projectId)))
+            .where(and(
+                eq(IntegrationTaskMapSchema.integrationId, args.integrationId),
+                args.afterIssueNumber !== null ? gt(IntegrationTaskMapSchema.issueNumber, args.afterIssueNumber) : undefined,
+            ))
+            .orderBy(asc(IntegrationTaskMapSchema.issueNumber))
+            .limit(args.limit);
+        return rows.map((row) => row.mapping);
+    }
+
+    // One job of a run walks at a time. comments_sync_heartbeat_at is the end of the run's lease: while a job works it lies
+    // a few minutes ahead, during a pause it is the resume time, and a job may claim the run only once it has passed
+    async claimCommentSyncRun(args: IntegrationsCommentSyncRunArgs): Promise<boolean> {
+        const rows = await this.db.dbDrizzle.update(IntegrationsSchema)
+            .set({ commentsSyncHeartbeatAt: sql`now() + make_interval(secs => ${IntegrationsRepository.JOB_RUN_LEASE_MS / 1000})` })
+            .where(and(
+                eq(IntegrationsSchema.id, args.integrationId),
+                this.isRun(args.runStartedAt),
+                eq(IntegrationsSchema.commentsSyncState, 'running'),
+                or(isNull(IntegrationsSchema.commentsSyncHeartbeatAt), lt(IntegrationsSchema.commentsSyncHeartbeatAt, sql`now() + interval '1 second'`)),
+            ))
+            .returning({ id: IntegrationsSchema.id });
+        return rows.length > 0;
+    }
+
+    async recordCommentSyncProgress(args: IntegrationsCommentSyncProgressArgs): Promise<boolean> {
+        const heldFor = args.resumeInSeconds ?? IntegrationsRepository.JOB_RUN_LEASE_MS / 1000;
+        const rows = await this.db.dbDrizzle.update(IntegrationsSchema)
+            .set({ commentsSyncCursor: args.cursor, commentsSyncHeartbeatAt: sql`now() + make_interval(secs => ${heldFor})`, commentsSyncResult: args.result })
+            .where(and(
+                eq(IntegrationsSchema.id, args.integrationId),
+                this.isRun(args.runStartedAt),
+                eq(IntegrationsSchema.commentsSyncState, 'running'),
+            ))
+            .returning({ id: IntegrationsSchema.id });
+        return rows.length > 0;
+    }
+
+    async finishCommentSync(args: IntegrationsCommentSyncFinishArgs): Promise<void> {
+        await this.db.dbDrizzle.update(IntegrationsSchema)
+            .set({ commentsSyncState: args.state, commentsSyncFinishedAt: sql`now()`, commentsSyncHeartbeatAt: sql`now()`, commentsSyncResult: args.result })
+            .where(and(eq(IntegrationsSchema.id, args.integrationId), this.isRun(args.runStartedAt)));
+    }
 }

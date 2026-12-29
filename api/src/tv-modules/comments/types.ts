@@ -1,13 +1,30 @@
 import { type } from 'arktype';
 import type { Request, Response } from 'express';
-import type { CommentsSchemaTypeForSelect, FilesSchemaTypeForSelect } from 'taskview-db-schemas';
+import type {
+    CommentExternalActionKind,
+    CommentOrigin,
+    CommentOutboundError,
+    CommentOutboundStatus,
+    CommentProvider,
+    CommentsSchemaTypeForSelect,
+    FilesSchemaTypeForSelect,
+} from 'taskview-db-schemas';
+import type MarkdownIt from 'markdown-it';
 import type { GoalPermissionsChecker } from '../../core/GoalPermissionsChecker';
+import type { Database } from '../../modules/db';
 import type { GoalPermissionType } from '../../types/auth.types';
 import type { FileDto } from '../files/types';
 
 export const COMMENT_LIST_DEFAULT_LIMIT = 20;
 export const COMMENT_LIST_MAX_LIMIT = 50;
 export const COMMENTS_RT_EVENT = 'comments.changed';
+export const COMMENTS_SYNCED_RT_EVENT = 'comments.synced';
+export const COMMENT_SYNCED_MAX_ROOT_IDS = 20;
+// Imported comments one task may hold: a public repository is open to anyone, so floods stop here
+export const COMMENT_IMPORT_MAX_PER_TASK = 2000;
+export const COMMENT_OUTBOUND_STALLED_MS = 30 * 60 * 1000;
+export const COMMENT_OUTBOUND_RETRY_AFTER_MS = 10 * 60 * 1000;
+export const COMMENT_PROVIDER_LABELS: Record<CommentProvider, string> = { github: 'GitHub', gitlab: 'GitLab', gitea: 'Gitea' };
 
 // Ids are 32-bit integers in the database: anything else is refused before it reaches a query
 export const COMMENT_MAX_ID = 2147483647;
@@ -29,6 +46,7 @@ export const CommentArkTypeCreate = type({
     body: 'string',
     'parentId?': '0 < number.integer <= 2147483647 | null',
     'fileIds?': 'string.uuid[]',
+    'postExternal?': 'boolean',
 });
 export const CommentArkTypeUpdate = type({
     body: 'string',
@@ -41,13 +59,60 @@ export const CommentArkTypeTaskState = type({
     'following?': 'boolean',
 });
 
-export type CommentErrorCode = 'not_found' | 'forbidden' | 'invalid' | 'rate_limited';
+export type CommentErrorCode =
+    | 'not_found'
+    | 'forbidden'
+    | 'invalid'
+    | 'rate_limited'
+    | 'read_only'
+    | 'external_forbidden'
+    | 'external_unavailable'
+    | 'external_rate_limited'
+    | 'not_linked'
+    | 'integration_off'
+    | 'conflict'
+    | 'sync_throttled';
 
-export type CommentResult<T> = { ok: true; data: T } | { ok: false; code: CommentErrorCode; message?: string };
+export type CommentThrottledArgs = {
+    message: string;
+    retryAfterSeconds: number;
+};
+
+export type CommentResult<T> =
+    | { ok: true; data: T }
+    | { ok: false; code: CommentErrorCode; message?: string; retryAfterSeconds?: number };
 
 export type CommentAuthorDto = {
     id: number;
     name: string;
+};
+
+export type CommentExternalDto = {
+    provider: CommentProvider;
+    login: string;
+    avatarUrl: string | null;
+    url: string | null;
+    truncated: boolean;
+};
+
+export type CommentOutboundStatusDto = 'sending' | 'posted' | 'failed' | 'deletedOnProvider';
+
+export type CommentOutboundErrorDto =
+    | 'no_access'
+    | 'rate_limited'
+    | 'not_found'
+    | 'too_long'
+    | 'sending_off'
+    | 'not_linked'
+    | 'provider_error'
+    | 'stalled';
+
+export type CommentOutboundDto = {
+    provider: CommentProvider;
+    status: CommentOutboundStatusDto;
+    url: string | null;
+    error: CommentOutboundErrorDto | null;
+    deleteFollows: boolean;
 };
 
 export type CommentDto = {
@@ -55,6 +120,8 @@ export type CommentDto = {
     taskId: number;
     parentId: number | null;
     author: CommentAuthorDto | null;
+    external: CommentExternalDto | null;
+    outbound: CommentOutboundDto | null;
     body: string;
     createdAt: string;
     editedAt: string | null;
@@ -98,6 +165,7 @@ export type CommentMentionableDto = {
 
 export type CommentsLimits = CommentsConfigDto & {
     rateLimitPerMinute: number;
+    externalRateLimitPerHour: number;
 };
 
 export type CommentsEnvLimit = {
@@ -135,6 +203,7 @@ export type CommentCreateArgs = {
     body: string;
     parentId: number | null;
     fileIds: string[];
+    postExternal: boolean;
 };
 
 export type CommentUpdateArgs = {
@@ -218,11 +287,18 @@ export type CommentInsertArgs = {
     fileIds: string[];
     // Comments the author may post per minute; 0 turns the limit off
     rateLimitPerMinute: number;
+    outbound: CommentInsertOutbound | null;
+};
+
+export type CommentInsertOutbound = {
+    provider: CommentProvider;
+    integrationId: number;
+    ratePerHour: number;
 };
 
 export type CommentInsertResult =
     | { ok: true; row: CommentsSchemaTypeForSelect }
-    | { ok: false; reason: 'rate_limited' | 'thread_full' | 'parent_gone' };
+    | { ok: false; reason: 'rate_limited' | 'thread_full' | 'parent_gone' | 'external_rate_limited' };
 
 export type CommentUpdateRowArgs = {
     commentId: number;
@@ -230,6 +306,8 @@ export type CommentUpdateRowArgs = {
     bodyText: string;
     mentionedUserIds: number[];
     fileIds: string[] | null;
+    bumpOutboundVersion: boolean;
+    externalRatePerHour: number;
 };
 
 export type CommentUpdateRowResult = {
@@ -316,7 +394,15 @@ export const CommentEvents = {
     Deleted: 'comment.deleted',
     Pinned: 'comment.pinned',
     Decided: 'comment.decided',
+    ExternalChanged: 'comment.externalChanged',
 } as const;
+
+export type CommentExternalChangedPayload = {
+    goalId: number;
+    taskId: number;
+    rootIds: number[];
+    marksChanged: boolean;
+};
 
 export type CommentWrittenPayload = {
     commentId: number;
@@ -389,9 +475,379 @@ export type CommentToDtoArgs = {
     replies: CommentDto[];
     names: Map<number, string>;
     files: Map<number, FileDto[]>;
+    deleteFollows: Set<number>;
 };
 
 export type CommentFileDtoArgs = {
     file: FilesSchemaTypeForSelect;
     linkedTaskIds: number[];
+};
+
+export type CommentsDbTransaction = Parameters<Parameters<Database['dbDrizzle']['transaction']>[0]>[0];
+
+export type CommentImportLinks = {
+    linkBase: string;
+    projectLinkBase: string | null;
+};
+
+export type CommentSanitizeImportedArgs = CommentImportLinks & {
+    html: string;
+};
+
+export type CommentImportedLinkArgs = {
+    href: string | undefined;
+    links: CommentImportLinks;
+};
+
+export type CommentImportFormatArgs = {
+    markdown: string;
+    provider: CommentProvider;
+    maxBodyLength: number;
+    linkBase: string;
+    projectLinkBase: string | null;
+};
+
+export type CommentImportFormatted = {
+    html: string;
+    text: string;
+    truncated: boolean;
+};
+
+export type CommentMarkdownToken = ReturnType<InstanceType<typeof MarkdownIt>['parse']>[number];
+
+export type CommentImportBlock = {
+    tokens: CommentMarkdownToken[];
+    html: string;
+};
+
+export type CommentImportFitArgs = {
+    blocks: CommentImportBlock[];
+    links: CommentImportLinks;
+    maxBodyLength: number;
+};
+
+export type CommentImportCutBlockArgs = {
+    block: CommentImportBlock;
+    links: CommentImportLinks;
+    maxBodyLength: number;
+};
+
+export type CommentImportSanitizeArgs = {
+    html: string;
+    links: CommentImportLinks;
+};
+
+export type CommentImportFitsArgs = {
+    sanitized: CommentSanitized;
+    maxBodyLength: number;
+};
+
+export type CommentImportCutTextArgs = {
+    text: string;
+    limit: number;
+};
+
+export type CommentAvatarArgs = {
+    url: string | null | undefined;
+    baseUrl: string;
+};
+
+export type CommentPublicNameArgs = {
+    login: string | null | undefined;
+};
+
+export type CommentMarkdownWriteArgs = {
+    html: string;
+    provider: CommentProvider;
+    mentionLogins: Map<number, string>;
+};
+
+export type CommentMarkdownElement = {
+    tag: string;
+    attrs: Record<string, string>;
+    children: CommentMarkdownNode[];
+};
+
+export type CommentMarkdownNode = CommentMarkdownElement | string;
+
+export type CommentMarkdownRenderArgs = {
+    nodes: CommentMarkdownNode[];
+    mentionLogins: Map<number, string>;
+    quickActions: boolean;
+};
+
+export type CommentMarkdownElementArgs = {
+    element: CommentMarkdownElement;
+    mentionLogins: Map<number, string>;
+    quickActions: boolean;
+};
+
+export type CommentMarkdownWrapArgs = {
+    content: string;
+    marker: string;
+};
+
+export type CommentMarkdownLinkArgs = {
+    text: string;
+    href: string | undefined;
+};
+
+export type CommentMarkdownPrefixArgs = {
+    text: string;
+    first: string;
+    rest: string;
+};
+
+export type CommentMarkerArgs = {
+    taskId: number;
+    commentId: number;
+};
+
+export type CommentMarkerCheckArgs = CommentMarkerArgs & {
+    mac: string;
+};
+
+export type CommentMarkerFindArgs = {
+    body: string;
+    taskId: number;
+};
+
+export type CommentOutboundParent = {
+    origin: CommentOrigin | null;
+    outboundStatus: CommentOutboundStatus | null;
+    externalLogin: string | null;
+    externalUrl: string | null;
+    authorLogin: string | null;
+    html: string;
+};
+
+export type CommentOutboundVisibleParent = {
+    label: string;
+    url: string;
+    html: string;
+    imported: boolean;
+};
+
+export type CommentOutboundComposeArgs = {
+    commentId: number;
+    taskId: number;
+    provider: CommentProvider;
+    authorLogin: string | null;
+    html: string;
+    mentionLogins: Map<number, string>;
+    fileCount: number;
+    parent: CommentOutboundParent | null;
+};
+
+export type CommentOutboundQuoteArgs = {
+    parent: CommentOutboundVisibleParent;
+    provider: CommentProvider;
+    mentionLogins: Map<number, string>;
+};
+
+export type CommentOutboundBodyArgs = {
+    html: string;
+    provider: CommentProvider;
+    mentionLogins: Map<number, string>;
+};
+
+export type CommentOutboundCutArgs = {
+    block: string;
+    room: number;
+};
+
+export type CommentImportSource = {
+    id: string;
+    markdown: string;
+    login: string | null;
+    avatarUrl: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+};
+
+export type CommentImportApplyArgs = {
+    goalId: number;
+    taskId: number;
+    integrationId: number;
+    provider: CommentProvider;
+    baseUrl: string;
+    links: CommentImportLinks;
+    commentUrl: (providerCommentId: string) => string;
+    comments: CommentImportSource[];
+    deletedIds: string[];
+};
+
+export type CommentImportPrepared = CommentImportSource & {
+    formatted: CommentImportFormatted | null;
+    url: string;
+    login: string | null;
+    avatarUrl: string | null;
+    adoptCommentId: number | null;
+};
+
+export type CommentImportPrepareArgs = {
+    source: CommentImportSource;
+    args: CommentImportApplyArgs;
+    maxBodyLength: number;
+    existing: CommentsSchemaTypeForSelect | null;
+};
+
+export type CommentImportFormatItemArgs = {
+    item: CommentImportPrepared;
+    args: CommentImportApplyArgs;
+    maxBodyLength: number;
+};
+
+export type CommentImportWriteArgs = {
+    tx: CommentsDbTransaction;
+    args: CommentImportApplyArgs;
+    prepared: CommentImportPrepared[];
+    maxBodyLength: number;
+};
+
+export type CommentImportFormattedItem = CommentImportPrepared & {
+    formatted: CommentImportFormatted;
+};
+
+export type CommentIdCompareArgs = {
+    a: string;
+    b: string;
+};
+
+export type CommentImportResult = {
+    imported: number;
+    updated: number;
+    deleted: number;
+    capped: boolean;
+    adoptedNeedingRun: number[];
+    changed: boolean;
+};
+
+export type CommentImportChanges = CommentImportResult & {
+    rootIds: Set<number>;
+    marksChanged: boolean;
+};
+
+export type CommentStillLinkedArgs = {
+    tx: CommentsDbTransaction;
+    taskId: number;
+    integrationId: number;
+};
+
+export type CommentExternalRowsArgs = {
+    tx?: CommentsDbTransaction;
+    taskId: number;
+    provider: CommentProvider;
+    providerCommentIds: string[];
+};
+
+export type CommentImportInsertArgs = {
+    tx: CommentsDbTransaction;
+    taskId: number;
+    provider: CommentProvider;
+    item: CommentImportFormattedItem;
+};
+
+export type CommentImportUpdateArgs = {
+    tx: CommentsDbTransaction;
+    row: CommentsSchemaTypeForSelect;
+    item: CommentImportFormattedItem;
+};
+
+export type CommentTombstoneInsertArgs = {
+    tx: CommentsDbTransaction;
+    taskId: number;
+    provider: CommentProvider;
+    providerCommentId: string;
+};
+
+export type CommentRecordActionArgs = {
+    tx: CommentsDbTransaction;
+    userId: number;
+    kind: CommentExternalActionKind;
+};
+
+export type CommentCountActionsArgs = CommentRecordActionArgs & {
+    seconds: number;
+};
+
+export type CommentSyncPressArgs = {
+    userId: number;
+    perMinute: number;
+};
+
+export type CommentSyncPressResult = { ok: true } | { ok: false; retryAfterSeconds: number };
+
+export type CommentTaskInTxArgs = {
+    tx: CommentsDbTransaction;
+    taskId: number;
+};
+
+export type CommentRowInTxArgs = {
+    tx: CommentsDbTransaction;
+    commentId: number;
+};
+
+export type CommentAdoptArgs = {
+    tx?: CommentsDbTransaction;
+    commentId: number;
+    taskId: number;
+    provider: CommentProvider;
+    providerCommentId: string;
+    url: string;
+};
+
+export type CommentProviderIdsArgs = {
+    taskId: number;
+    provider: CommentProvider;
+};
+
+export type CommentLiveExternalIds = {
+    imported: string[];
+    posted: string[];
+};
+
+export type CommentOutboundRecordPostedArgs = {
+    commentId: number;
+    providerCommentId: string;
+    url: string;
+    postedVersion: number;
+};
+
+export type CommentOutboundReleaseArgs = {
+    commentId: number;
+    lockedUntil: Date;
+};
+
+export type CommentOutboundPostedVersionArgs = {
+    commentId: number;
+    postedVersion: number;
+};
+
+export type CommentOutboundFailArgs = {
+    commentId: number;
+    error: CommentOutboundError;
+};
+
+export type CommentOutboundRetryArgs = {
+    commentId: number;
+    status: CommentOutboundStatus;
+};
+
+export type CommentOutboundGateArgs = {
+    provider: CommentProvider;
+    checker: GoalPermissionsChecker;
+};
+
+export type CommentStatusDtoArgs = {
+    row: CommentsSchemaTypeForSelect;
+    now: number;
+};
+
+export type CommentOutboundDtoArgs = CommentStatusDtoArgs & {
+    deleteFollows: boolean;
+};
+
+export type CommentStalledArgs = CommentStatusDtoArgs & {
+    afterMs: number;
 };

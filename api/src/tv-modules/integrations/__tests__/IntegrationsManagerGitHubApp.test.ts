@@ -20,6 +20,7 @@ const repositoryMock = {
     createTasksAndMappingsBatch: vi.fn(),
     updateLastSyncedAt: vi.fn(),
     updateWebhook: vi.fn(),
+    updateRepoVisibility: vi.fn(),
     existsRepoInProject: vi.fn(),
     updateRepo: vi.fn(),
     connectGitHubAppRepo: vi.fn(),
@@ -66,6 +67,17 @@ const pending = (overrides: Partial<IntegrationsSchemaTypeForSelect> = {}): Inte
     webhookSecretEncrypted: null,
     isActive: true,
     lastSyncedAt: null,
+    commentEvents: null,
+    commentsOutboundEnabled: false,
+    commentsOutboundDefaultOn: false,
+    repoVisibility: null,
+    syncLockedUntil: null,
+    commentsSyncState: null,
+    commentsSyncStartedAt: null,
+    commentsSyncHeartbeatAt: null,
+    commentsSyncFinishedAt: null,
+    commentsSyncCursor: null,
+    commentsSyncResult: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
@@ -190,6 +202,7 @@ describe('choosing a repository', () => {
             repoFullName: 'o/r501',
             repoExternalId: '501',
             installationId: '77',
+            repoVisibility: 'private',
         })
         expect(repositoryMock.updateRepo).not.toHaveBeenCalled()
         expect(repositoryMock.updateWebhook).not.toHaveBeenCalled()

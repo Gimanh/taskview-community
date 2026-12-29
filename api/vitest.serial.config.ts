@@ -8,6 +8,7 @@ const serial = mergeConfig(
         test: {
             include: SERIAL_SPECS,
             fileParallelism: false,
+            env: { INTEGRATIONS_COMMENT_WORKERS: 'on' },
         },
     })
 );

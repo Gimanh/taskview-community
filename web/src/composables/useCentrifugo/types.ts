@@ -65,6 +65,13 @@ export type RealtimeEventMap = {
     parentId: number | null
     kind: TvCommentChangeKind
   }
+  'comments.synced': {
+    event: 'comments.synced'
+    goalId: number
+    taskId: number
+    rootIds: number[] | null
+    marksChanged: boolean
+  }
   'import.progress': {
     event: 'import.progress'
     jobId: number

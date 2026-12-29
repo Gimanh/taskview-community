@@ -29,6 +29,9 @@ export default defineConfig({
             // every spec file starts the app and they share users and the address: the limits would count them
             // all together. The rate limit specs build their own limiter.
             RATE_LIMIT_MODE: 'off',
+            // every spec process runs the job queue on the same database: one would take another's comment jobs
+            // without the nock setup they need. The serial config turns the workers back on
+            INTEGRATIONS_COMMENT_WORKERS: 'off',
             FILE_STORAGE_PROVIDER: 'local',
             FILE_STORAGE_LOCAL_DIR: './.test-data/files',
             FILE_MAX_SIZE_MB: '1',

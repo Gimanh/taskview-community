@@ -14,6 +14,8 @@ import type {
     TvCommentTaskStateArgs,
     TvCommentUpdateArgs,
     TvCommentsConfig,
+    TvTaskCommentsExternal,
+    TvTaskCommentsSyncResult,
 } from './comments.types';
 
 export default class TvCommentsApi extends TvApiBase {
@@ -45,6 +47,7 @@ export default class TvCommentsApi extends TvApiBase {
                 body: args.body,
                 parentId: args.parentId ?? null,
                 fileIds: args.fileIds ?? [],
+                ...(args.postExternal ? { postExternal: true } : {}),
             })
         );
     }
@@ -93,6 +96,22 @@ export default class TvCommentsApi extends TvApiBase {
                 ...(args.following !== undefined ? { following: args.following } : {}),
             })
         );
+    }
+
+    public async external(taskId: number) {
+        return this.request(
+            this.$axios.get<AppResponse<TvTaskCommentsExternal | null>>(`${this.moduleUrl}/task/${taskId}/external`)
+        );
+    }
+
+    public async syncExternal(taskId: number) {
+        return this.request(
+            this.$axios.post<AppResponse<TvTaskCommentsSyncResult>>(`${this.moduleUrl}/task/${taskId}/external/sync`)
+        );
+    }
+
+    public async retryExternal(commentId: number) {
+        return this.request(this.$axios.post<AppResponse<TvComment>>(`${this.moduleUrl}/${commentId}/external/retry`));
     }
 
     public async mentionable(taskId: number) {

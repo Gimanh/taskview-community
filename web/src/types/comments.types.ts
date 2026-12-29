@@ -1,5 +1,19 @@
 import type { MaybeRefOrGetter, Ref, ShallowRef } from 'vue'
-import type { TvComment, TvCommentChangeKind, TvCommentMentionable, TvCommentPage, TvCommentTaskState, TvCommentsConfig, TvFile } from 'taskview-api'
+import type {
+  IntegrationCommentSyncReason,
+  IntegrationProvider,
+  TvComment,
+  TvCommentChangeKind,
+  TvCommentCreateArgs,
+  TvCommentMentionable,
+  TvCommentPage,
+  TvCommentTaskState,
+  TvCommentUpdateArgs,
+  TvCommentsConfig,
+  TvFile,
+  TvTaskCommentsExternal,
+  TvTaskCommentsSyncResult,
+} from 'taskview-api'
 
 export type CommentThreadState = {
   items: TvComment[]
@@ -101,6 +115,59 @@ export type CommentsSetFollowingArgs = {
 export type CommentsWriteOutcome = {
   comment: TvComment | null
   errorKey: string | null
+  errorParams?: Record<string, string>
+}
+
+export type CommentsCreateArgs = TvCommentCreateArgs & {
+  provider: IntegrationProvider | null
+}
+
+export type CommentsUpdateArgs = TvCommentUpdateArgs & {
+  provider: IntegrationProvider | null
+  imported: boolean
+}
+
+export type CommentWriteErrorArgs = {
+  err: unknown
+  fallback: string
+  provider: IntegrationProvider | null
+  statusKeys: Partial<Record<number, string>>
+}
+
+export type CommentWriteError = {
+  errorKey: string
+  errorParams?: Record<string, string>
+}
+
+export type CommentsSyncedArgs = {
+  taskId: number
+  rootIds: number[] | null
+  marksChanged: boolean
+}
+
+export type CommentsExternalStoreState = {
+  tasks: Record<number, TvTaskCommentsExternal | null>
+  syncing: Record<number, boolean>
+}
+
+export type CommentsExternalSyncOutcome =
+  | { kind: 'result'; result: TvTaskCommentsSyncResult }
+  | { kind: 'throttled'; retryAfterSeconds: number }
+  | { kind: 'failed' }
+
+export type CommentComposerSaveArgs = {
+  comment: TvComment
+  draft: CommentDraft
+}
+
+export type CommentComposerCreateArgs = {
+  target: CommentComposerTarget | null
+  draft: CommentDraft
+}
+
+export type CommentComposerReplyHint = {
+  provider: string
+  posted: boolean
 }
 
 export type CommentDraft = {
@@ -129,6 +196,7 @@ export type CommentComposerTarget = {
 
 export type UseCommentComposerArgs = {
   taskId: () => number
+  external: () => TvTaskCommentsExternal | null
   focus: () => void
   onPosted: (comment: TvComment) => void
 }
@@ -140,4 +208,14 @@ export type UseCommentScrollArgs = {
   loadOlder: () => Promise<boolean>
   loadNewer: () => Promise<boolean>
   loadLatest: () => Promise<boolean>
+}
+
+export type CommentSyncReasonArgs = {
+  reason: IntegrationCommentSyncReason | null
+  provider: IntegrationProvider
+}
+
+export type CommentsOutboundRefreshArgs = {
+  taskId: number
+  rootIds: number[]
 }

@@ -1,4 +1,3 @@
-import { ref } from 'vue'
 import { Centrifuge } from 'centrifuge'
 import type { PublicationContext, Subscription } from 'centrifuge'
 import { $tvApi } from '@/plugins/axios'
@@ -6,6 +5,7 @@ import { useUserStore } from '@/stores/user.store'
 import { parseJwt } from '@/helpers/Helper'
 import type { RealtimeEvent, RealtimeHandler } from './types'
 import { eventHandlers } from './handlers'
+import { connectedState } from './connection'
 import { useCommentsStore } from '@/stores/comments.store'
 
 let centrifuge: Centrifuge | null = null
@@ -14,8 +14,6 @@ let initialized = false
 let wasDisconnected = false
 
 export function useCentrifugo() {
-  const connected = ref(false)
-
   async function connect() {
     if (initialized) return
 
@@ -39,13 +37,13 @@ export function useCentrifugo() {
       })
 
       centrifuge.on('connected', () => {
-        connected.value = true
+        connectedState.value = true
         if (wasDisconnected) useCommentsStore().refreshLoaded()
         wasDisconnected = false
       })
 
       centrifuge.on('disconnected', () => {
-        connected.value = false
+        connectedState.value = false
         wasDisconnected = true
       })
 
@@ -83,8 +81,8 @@ export function useCentrifugo() {
       centrifuge = null
     }
     initialized = false
-    connected.value = false
+    connectedState.value = false
   }
 
-  return { connected, connect, disconnect }
+  return { connected: connectedState, connect, disconnect }
 }

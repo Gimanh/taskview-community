@@ -33,6 +33,8 @@ export default class CommentsRoutes implements Routable {
         this.router.get('/task/:taskId/decisions', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_VIEW], resolveGoalId: ofTask })], this.controller.decisions);
         this.router.get('/task/:taskId/state', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_VIEW], resolveGoalId: ofTask })], this.controller.taskState);
         this.router.put('/task/:taskId/state', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_VIEW], resolveGoalId: ofTask })], this.controller.setTaskState);
+        this.router.get('/task/:taskId/external', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_VIEW], resolveGoalId: ofTask })], this.controller.external);
+        this.router.post('/task/:taskId/external/sync', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_VIEW], resolveGoalId: ofTask })], this.controller.syncExternal);
         this.router.get('/task/:taskId/mentionable', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_ADD], allOf: [COMMENT_CAN_VIEW], resolveGoalId: ofTask })], this.controller.mentionable);
 
         this.router.get('/:commentId', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_VIEW], resolveGoalId: ofComment })], this.controller.getOne);
@@ -40,6 +42,7 @@ export default class CommentsRoutes implements Routable {
 
         this.router.put('/:commentId/pin', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_ADD], allOf: [COMMENT_CAN_VIEW], resolveGoalId: ofComment })], this.controller.setPinned);
         this.router.put('/:commentId/decision', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_ADD], allOf: [COMMENT_CAN_VIEW], resolveGoalId: ofComment })], this.controller.setDecision);
+        this.router.post('/:commentId/external/retry', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_ADD], allOf: [COMMENT_CAN_VIEW], resolveGoalId: ofComment })], this.controller.retryExternal);
         this.router.delete('/:commentId', [IsLoggedIn, requireCommentPermission({ anyOf: [COMMENT_CAN_ADD, COMMENT_CAN_MANAGE], resolveGoalId: ofComment })], this.controller.remove);
     }
 }

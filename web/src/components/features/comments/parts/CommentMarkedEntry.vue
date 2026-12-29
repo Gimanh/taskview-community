@@ -4,7 +4,17 @@
     :data-testid="`comment-${view.testId}-entry`"
   >
     <div class="flex flex-wrap items-baseline gap-x-2 min-w-0">
-      <span class="text-sm font-medium truncate max-w-full">{{ authorName }}</span>
+      <UIcon
+        v-if="comment.external"
+        :name="INTEGRATION_PROVIDERS[comment.external.provider].icon"
+        class="size-3.5 shrink-0 self-center text-muted"
+        :aria-label="INTEGRATION_PROVIDERS[comment.external.provider].label"
+        data-testid="comment-marked-provider"
+      />
+      <span
+        class="text-sm font-medium truncate max-w-full"
+        :title="comment.external ? authorName : undefined"
+      >{{ authorName }}</span>
       <time
         class="text-xs text-dimmed"
         :datetime="comment.createdAt"
@@ -53,9 +63,10 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { TvComment } from 'taskview-api'
-import { useUserStore } from '@/stores/user.store'
 import { useGoalPermissions } from '@/composables/useGoalPermissions'
 import { useCommentActions } from '@/composables/useCommentActions'
+import { useCommentAuthorName } from '@/composables/useCommentDisplayAuthor'
+import { INTEGRATION_PROVIDERS } from '@/components/features/integrations/integrationProviders'
 import { commentPlainText } from '@/helpers/commentText'
 import { COMMENT_MARKS } from '@/helpers/commentMarks'
 import type { CommentMark } from '@/types/comments.types'
@@ -70,16 +81,13 @@ const emit = defineEmits<{
 }>()
 
 const { t, locale } = useI18n()
-const userStore = useUserStore()
+const { nameOf } = useCommentAuthorName()
 const { canAddComments, canAddTask } = useGoalPermissions()
 const { busy, setMark, createTask } = useCommentActions()
 
 const view = computed(() => COMMENT_MARKS[props.mark])
 
-const authorName = computed(() => {
-  if (props.comment.author?.id === userStore.payloadData?.id) return t('comments.you')
-  return props.comment.author?.name ?? t('comments.deletedUser')
-})
+const authorName = computed(() => nameOf(props.comment))
 const createdAt = computed(() =>
   new Date(props.comment.createdAt).toLocaleString(locale.value, { dateStyle: 'medium', timeStyle: 'short' }),
 )

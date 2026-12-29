@@ -1,7 +1,8 @@
-import axios from 'axios';
+import { providerHttp } from './provider-http';
 import jwt from 'jsonwebtoken';
 import { GITHUB_API_URL, GITHUB_BASE_URL } from './github.provider';
 import type {
+    GitHubAppCachedEvents,
     GitHubAppCachedToken,
     GitHubAppConfig,
     GitHubAppFetchInstallationReposArgs,
@@ -19,6 +20,8 @@ const TOKEN_REFRESH_MARGIN_MS = 5 * 60 * 1000;
 const PER_PAGE = 100;
 
 const installationTokens = new Map<string, GitHubAppCachedToken>();
+const INSTALLATION_EVENTS_TTL_MS = 10 * 60 * 1000;
+const installationEvents = new Map<string, GitHubAppCachedEvents>();
 
 function readGitHubAppConfig(): GitHubAppConfig | null {
     const config: GitHubAppConfig = {
@@ -68,7 +71,7 @@ export function getGitHubAppAuthorizeUrl(state: string): string {
 
 export async function exchangeGitHubAppCode(code: string): Promise<string> {
     const config = requireGitHubAppConfig();
-    const res = await axios.post<{ access_token?: string }>(
+    const res = await providerHttp.post<{ access_token?: string }>(
         GITHUB_APP_TOKEN_URL,
         {
             client_id: config.clientId,
@@ -107,7 +110,7 @@ export async function getGitHubAppInstallationToken(args: GitHubAppInstallationT
         return cached.token;
     }
 
-    const res = await axios.post<{ token: string; expires_at: string }>(
+    const res = await providerHttp.post<{ token: string; expires_at: string }>(
         `${GITHUB_API_URL}/app/installations/${encodeURIComponent(args.installationId)}/access_tokens`,
         {
             repository_ids: [Number(args.repositoryId)],
@@ -148,7 +151,7 @@ async function fetchGitHubAppUserInstallationIds(userAccessToken: string): Promi
     let page = 1;
 
     while (true) {
-        const res = await axios.get<{ installations: { id: number; suspended_at?: string | null }[] }>(
+        const res = await providerHttp.get<{ installations: { id: number; suspended_at?: string | null }[] }>(
             `${GITHUB_API_URL}/user/installations`,
             {
                 headers: {
@@ -172,7 +175,7 @@ async function fetchGitHubAppInstallationRepos(args: GitHubAppFetchInstallationR
     let page = 1;
 
     while (true) {
-        const res = await axios.get<{ repositories: GitHubAppRepoResponse[] }>(
+        const res = await providerHttp.get<{ repositories: GitHubAppRepoResponse[] }>(
             `${GITHUB_API_URL}/user/installations/${encodeURIComponent(args.installationId)}/repositories`,
             {
                 headers: {
@@ -206,4 +209,21 @@ export async function fetchGitHubAppUserRepos(userAccessToken: string): Promise<
         repos.push(...await fetchGitHubAppInstallationRepos({ userAccessToken, installationId }));
     }
     return repos;
+}
+
+
+export async function fetchGitHubAppInstallationEvents(installationId: string): Promise<string[] | null> {
+    const cached = installationEvents.get(installationId);
+    if (cached && cached.expiresAt > Date.now()) return cached.events;
+    try {
+        const res = await providerHttp.get<{ events?: string[] }>(`${GITHUB_API_URL}/app/installations/${encodeURIComponent(installationId)}`, {
+            headers: { Authorization: `Bearer ${createGitHubAppJwt()}`, Accept: 'application/vnd.github+json' },
+        });
+        const events = Array.isArray(res.data.events) ? res.data.events : [];
+        installationEvents.set(installationId, { events, expiresAt: Date.now() + INSTALLATION_EVENTS_TTL_MS });
+        return events;
+    } catch (err: any) {
+        if (err?.response?.status === 404) return null;
+        throw err;
+    }
 }

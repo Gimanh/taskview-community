@@ -1,3 +1,4 @@
+import { AxiosError, AxiosHeaders } from 'axios'
 import { describe, it, expect, vi } from 'vitest'
 import { registerCommentsTools } from '../tools/comments.js'
 import { mockServer, mockApi, apiReturn, apiThrow, findTool, ts } from './setup.js'
@@ -120,5 +121,85 @@ describe('comments tools', () => {
     const result = await findTool(tools, 'add_comment').cb({ taskId: 7, body: '<p>x</p>' })
     expect(result.isError).toBe(true)
     expect(result.content[0].text).toContain(message)
+  })
+})
+
+describe('comments tools: comments synced with a git provider', () => {
+  const ALLOWED_TAGS = 'Comment text as HTML: <p>, <br>, <strong>, <em>, <u>, <s>, <code>, <pre>, <blockquote>, <ul>, <ol>, <li>, <a href>. '
+    + 'Mention a person with <span data-type="mention" data-id="USER_ID" data-label="name" class="mention">@name</span>, '
+    + 'taking USER_ID from list_comment_mentionable'
+
+  const httpError = (status: number, data: string) =>
+    new AxiosError(`Request failed with status code ${status}`, 'ERR_BAD_REQUEST', undefined, undefined, {
+      status, statusText: '', data, headers: {}, config: { headers: new AxiosHeaders() },
+    })
+
+  const registered = () => {
+    const { server, tools } = mockServer()
+    registerCommentsTools(server, mockApi())
+    return tools
+  }
+
+  it('T-330 explains external and outbound in the read tools', () => {
+    const tools = registered()
+    for (const name of ['list_comments', 'get_comment']) {
+      const description = findTool(tools, name).config.description ?? ''
+      expect(description, name).toContain('external')
+      expect(description, name).toContain('outbound')
+      expect(description, name).toMatch(/untrusted/i)
+    }
+  })
+
+  it('T-330 says synced comments cannot be changed and that a sent comment changes on the provider too', () => {
+    const tools = registered()
+    for (const name of ['update_comment', 'delete_comment']) {
+      const description = findTool(tools, name).config.description ?? ''
+      expect(description, name).toMatch(/synced/i)
+      expect(description, name).toMatch(/cannot|can't|can not/i)
+      expect(description, name).toMatch(/provider|GitHub|GitLab|Gitea/)
+    }
+  })
+
+  it('T-330 says comments added through MCP stay in TaskView and offers no flag to post them', () => {
+    const tool = findTool(registered(), 'add_comment')
+    expect(tool.config.description).toMatch(/stays? in TaskView/i)
+    expect(Object.keys(tool.config.inputSchema ?? {}).sort()).toEqual(['body', 'fileIds', 'parentId', 'taskId'])
+  })
+
+  it('T-331 hands the refusal texts of the API to the agent', async () => {
+    const { server, tools } = mockServer()
+    const synced = 'This comment is synced from GitLab: edit or delete it there'
+    const lost = 'You can no longer update the copy on GitHub'
+    registerCommentsTools(server, mockApi({
+      comments: {
+        update: () => Promise.reject(httpError(409, synced)),
+        remove: () => Promise.reject(httpError(403, lost)),
+      },
+    }))
+
+    const updated = await findTool(tools, 'update_comment').cb({ commentId: 9, body: '<p>x</p>' })
+    expect(updated.isError).toBe(true)
+    expect(updated.content[0].text).toContain(synced)
+    const removed = await findTool(tools, 'delete_comment').cb({ commentId: 9 })
+    expect(removed.isError).toBe(true)
+    expect(removed.content[0].text).toContain(lost)
+  })
+
+  it('T-332 passes external and outbound through unchanged', async () => {
+    const { server, tools } = mockServer()
+    const external = { provider: 'github', login: 'octocat', avatarUrl: null, url: 'https://github.com/o/r/issues/1#issuecomment-1', truncated: false }
+    const outbound = { provider: 'gitea', status: 'posted', url: 'https://gitea.com/o/r/issues/1#issuecomment-2', error: null, deleteFollows: true }
+    const list = vi.fn().mockResolvedValue({ items: [{ id: 1, external, outbound: null }, { id: 2, external: null, outbound }], nextBeforeId: null, nextAfterId: null })
+    registerCommentsTools(server, mockApi({ comments: { list } }))
+
+    const result = JSON.parse((await findTool(tools, 'list_comments').cb({ taskId: 7 })).content[0].text)
+    expect(result.items[0].external).toEqual(external)
+    expect(result.items[1].outbound).toEqual(outbound)
+  })
+
+  it('T-333 keeps the allowed tags of a comment body as they are', () => {
+    const tool = findTool(registered(), 'add_comment')
+    const body = (tool.config.inputSchema as Record<string, { description?: string }>).body
+    expect(body.description).toBe(ALLOWED_TAGS)
   })
 })

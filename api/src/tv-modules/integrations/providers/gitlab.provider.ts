@@ -1,6 +1,20 @@
-import axios from 'axios';
+import { providerHttp } from './provider-http';
 import { timingSafeEqual } from 'crypto';
-import type { GitLabDeleteWebhookArgs } from '../types';
+import type {
+    GitLabCreateNoteArgs,
+    GitLabDeleteWebhookArgs,
+    GitLabIssueArgs,
+    GitLabNoteArgs,
+    GitLabNotesArgs,
+    GitLabProjectArgs,
+    GitLabRawIssue,
+    GitLabRawNote,
+    GitLabRawProject,
+    GitLabRawWebhook,
+    GitLabUpdateNoteArgs,
+    GitLabUpdateWebhookArgs,
+    GitLabWebhookArgs,
+} from '../types';
 
 export const GITLAB_BASE_URL = process.env.GITLAB_BASE_URL || 'https://gitlab.com';
 const GITLAB_API_URL = process.env.GITLAB_API_URL || `${GITLAB_BASE_URL}/api/v4`;
@@ -41,7 +55,7 @@ export function getGitLabOAuthUrl(state: string): string {
 }
 
 export async function exchangeGitLabCode(code: string): Promise<{ accessToken: string; refreshToken: string }> {
-    const res = await axios.post<{ access_token: string; refresh_token: string; token_type: string }>(
+    const res = await providerHttp.post<{ access_token: string; refresh_token: string; token_type: string }>(
         GITLAB_TOKEN_URL,
         {
             client_id: process.env.GITLAB_INTEGRATION_CLIENT_ID,
@@ -61,7 +75,7 @@ export async function exchangeGitLabCode(code: string): Promise<{ accessToken: s
 }
 
 export async function refreshGitLabToken(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
-    const res = await axios.post<{ access_token: string; refresh_token: string; token_type: string }>(
+    const res = await providerHttp.post<{ access_token: string; refresh_token: string; token_type: string }>(
         GITLAB_TOKEN_URL,
         {
             client_id: process.env.GITLAB_INTEGRATION_CLIENT_ID,
@@ -80,13 +94,17 @@ export async function refreshGitLabToken(refreshToken: string): Promise<{ access
     };
 }
 
+export async function verifyGitLabToken(accessToken: string): Promise<void> {
+    await providerHttp.get(`${GITLAB_API_URL}/user`, { headers: { Authorization: `Bearer ${accessToken}` } });
+}
+
 export async function fetchGitLabRepos(accessToken: string): Promise<GitLabRepo[]> {
     const repos: GitLabRepo[] = [];
     let page = 1;
     const perPage = 100;
 
     while (true) {
-        const res = await axios.get<GitLabRepo[]>(`${GITLAB_API_URL}/projects`, {
+        const res = await providerHttp.get<GitLabRepo[]>(`${GITLAB_API_URL}/projects`, {
             headers: {
                 Authorization: `Bearer ${accessToken}`,
             },
@@ -112,7 +130,7 @@ export async function fetchGitLabIssues(accessToken: string, projectId: number, 
     const perPage = 100;
 
     while (true) {
-        const res = await axios.get<GitLabIssue[]>(`${GITLAB_API_URL}/projects/${projectId}/issues`, {
+        const res = await providerHttp.get<GitLabIssue[]>(`${GITLAB_API_URL}/projects/${projectId}/issues`, {
             headers: {
                 Authorization: `Bearer ${accessToken}`,
             },
@@ -139,11 +157,12 @@ export async function createGitLabWebhook(
     webhookUrl: string,
     secret: string,
 ): Promise<{ id: number }> {
-    const res = await axios.post<{ id: number }>(
+    const res = await providerHttp.post<{ id: number }>(
         `${GITLAB_API_URL}/projects/${projectId}/hooks`,
         {
             url: webhookUrl,
             issues_events: true,
+            note_events: true,
             token: secret,
         },
         {
@@ -156,7 +175,7 @@ export async function createGitLabWebhook(
 }
 
 export async function deleteGitLabWebhook(args: GitLabDeleteWebhookArgs): Promise<void> {
-    await axios.delete(`${GITLAB_API_URL}/projects/${args.projectId}/hooks/${encodeURIComponent(args.webhookId)}`, {
+    await providerHttp.delete(`${GITLAB_API_URL}/projects/${args.projectId}/hooks/${encodeURIComponent(args.webhookId)}`, {
         headers: {
             Authorization: `Bearer ${args.accessToken}`,
         },
@@ -175,7 +194,7 @@ export async function updateGitLabIssueState(
     issueIid: number,
     stateEvent: 'close' | 'reopen',
 ): Promise<void> {
-    await axios.put(
+    await providerHttp.put(
         `${GITLAB_API_URL}/projects/${projectId}/issues/${issueIid}`,
         { state_event: stateEvent },
         {
@@ -183,5 +202,67 @@ export async function updateGitLabIssueState(
                 Authorization: `Bearer ${accessToken}`,
             },
         },
+    );
+}
+
+
+function gitlabHeaders(accessToken: string) {
+    return { Authorization: `Bearer ${accessToken}` };
+}
+
+function gitlabIssuePath(args: GitLabIssueArgs): string {
+    return `${GITLAB_API_URL}/projects/${Number(args.projectId)}/issues/${Number(args.issueIid)}`;
+}
+
+export async function fetchGitLabIssue(args: GitLabIssueArgs): Promise<GitLabRawIssue> {
+    const res = await providerHttp.get<GitLabRawIssue>(gitlabIssuePath(args), { headers: gitlabHeaders(args.accessToken) });
+    return res.data;
+}
+
+export async function fetchGitLabIssueNotes(args: GitLabNotesArgs): Promise<GitLabRawNote[]> {
+    const params = args.newestFirst
+        ? { sort: 'desc', order_by: 'created_at', per_page: 100 }
+        : { sort: 'asc', order_by: 'created_at', per_page: 100, page: args.page ?? 1 };
+    const res = await providerHttp.get<GitLabRawNote[]>(`${gitlabIssuePath(args)}/notes`, { headers: gitlabHeaders(args.accessToken), params });
+    return Array.isArray(res.data) ? res.data : [];
+}
+
+export async function fetchGitLabIssueNote(args: GitLabNoteArgs): Promise<GitLabRawNote> {
+    const res = await providerHttp.get<GitLabRawNote>(`${gitlabIssuePath(args)}/notes/${args.noteId}`, { headers: gitlabHeaders(args.accessToken) });
+    return res.data;
+}
+
+export async function createGitLabIssueNote(args: GitLabCreateNoteArgs): Promise<GitLabRawNote> {
+    const res = await providerHttp.post<GitLabRawNote>(`${gitlabIssuePath(args)}/notes`, { body: args.body }, { headers: gitlabHeaders(args.accessToken) });
+    return res.data;
+}
+
+export async function updateGitLabIssueNote(args: GitLabUpdateNoteArgs): Promise<void> {
+    await providerHttp.put(`${gitlabIssuePath(args)}/notes/${args.noteId}`, { body: args.body }, { headers: gitlabHeaders(args.accessToken) });
+}
+
+export async function deleteGitLabIssueNote(args: GitLabNoteArgs): Promise<void> {
+    await providerHttp.delete(`${gitlabIssuePath(args)}/notes/${args.noteId}`, { headers: gitlabHeaders(args.accessToken) });
+}
+
+export async function fetchGitLabProject(args: GitLabProjectArgs): Promise<GitLabRawProject> {
+    const res = await providerHttp.get<GitLabRawProject>(`${GITLAB_API_URL}/projects/${Number(args.projectId)}`, { headers: gitlabHeaders(args.accessToken) });
+    return res.data;
+}
+
+export async function fetchGitLabWebhook(args: GitLabWebhookArgs): Promise<GitLabRawWebhook> {
+    const res = await providerHttp.get<GitLabRawWebhook>(
+        `${GITLAB_API_URL}/projects/${Number(args.projectId)}/hooks/${encodeURIComponent(args.webhookId)}`,
+        { headers: gitlabHeaders(args.accessToken) },
+    );
+    return res.data;
+}
+
+// The same URL and token are sent again: GitLab resets the token when the URL changes. Confidential categories stay off
+export async function updateGitLabWebhookEvents(args: GitLabUpdateWebhookArgs): Promise<void> {
+    await providerHttp.put(
+        `${GITLAB_API_URL}/projects/${Number(args.projectId)}/hooks/${encodeURIComponent(args.webhookId)}`,
+        { url: args.url, issues_events: true, note_events: true, token: args.token },
+        { headers: gitlabHeaders(args.accessToken) },
     );
 }

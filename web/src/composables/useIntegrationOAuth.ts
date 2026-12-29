@@ -3,11 +3,10 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import $api from '@/helpers/axios'
 import { useIntegrationsStore } from '@/stores/integrations.store'
-import { useTaskViewMainUrl } from '@/composables/useTaskViewMainUrl'
 import type { IntegrationOAuthReturnArgs, IntegrationOAuthStartArgs } from './useIntegrationOAuth.types'
 
 export function startIntegrationOAuth(args: IntegrationOAuthStartArgs) {
-  const baseUrl = useTaskViewMainUrl()
+  const baseUrl = $api.defaults.baseURL
   const token = $api.defaults.headers.common['Authorization']?.toString().replace('Bearer ', '') || ''
   const params = new URLSearchParams({ projectId: String(args.projectId), token })
   if (args.authType) params.set('authType', args.authType)

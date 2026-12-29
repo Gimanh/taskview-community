@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from 'crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { $logger } from '../modules/logget';
 
 const ALGORITHM = 'aes-256-gcm';
@@ -11,6 +11,11 @@ function getKey(): Buffer {
         throw new Error('ENCRYPTION_KEY must be a 64-character hex string (32 bytes)');
     }
     return Buffer.from(hex, 'hex');
+}
+
+// A key for one purpose, derived from ENCRYPTION_KEY, so that no feature reuses the encryption key itself
+export function deriveKey(context: string): Buffer {
+    return createHmac('sha256', getKey()).update(context).digest();
 }
 
 export function encrypt(text: string): string {

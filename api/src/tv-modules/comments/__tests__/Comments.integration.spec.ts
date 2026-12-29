@@ -478,7 +478,7 @@ describe('Comments module', () => {
 
             const [stored] = await db().select().from(CommentsSchema).where(eq(CommentsSchema.id, created.data.response.id));
             for (const forbidden of ['<script', 'onclick', 'onerror', 'javascript:', '<img', '<iframe']) expect(stored.body).not.toContain(forbidden);
-            expect(stored.body).toContain('<a href="https://ok.test" target="_blank" rel="noopener noreferrer nofollow">good</a>');
+            expect(stored.body).toContain('<a href="https://ok.test/" target="_blank" rel="noopener noreferrer nofollow">good</a>');
         });
 
         it('refuses an empty comment and one longer than the limit, counted on the text', async () => {

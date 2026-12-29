@@ -3,6 +3,7 @@ import nock from 'nock';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import App from '../../../App';
 import { TasksRepository } from '../../tasks/TasksRepository';
+import { IntegrationsCommentSyncJob } from '../IntegrationsCommentSyncJob';
 import { cleanupGoal, createApi, insertIntegration, integrationsOfGoal, loginAndCreateGoal, mappingsOf, tasksOfGoal } from './support';
 
 vi.mock('emailjs', () => ({
@@ -18,6 +19,8 @@ let goalId = 0;
 
 const sync = (integrationId: number) =>
     api.post('/module/integrations/sync', { integrationId }, { headers: { Authorization: `Bearer ${jwt}` } });
+const synced = (count: number) => expect.objectContaining({ synced: count, tasksCreated: count, status: 'done', reason: null });
+const visibility = (base: string, path: string, reply: Record<string, unknown>) => nock(base).get(path).reply(200, reply);
 
 /**
  * Manual sync pulls the repository's issues into the project as tasks. The
@@ -29,6 +32,7 @@ describe('Integrations issue sync', () => {
         process.env.ENCRYPTION_KEY ??= 'ab'.repeat(32);
         nock.disableNetConnect();
         nock.enableNetConnect(/localhost|127\.0\.0\.1/);
+        vi.spyOn(IntegrationsCommentSyncJob, 'enqueue').mockResolvedValue(undefined);
         server = new App(port).listen();
         ({ jwt, goalId } = await loginAndCreateGoal(api, `integrations-sync-it-${Date.now()}`));
     });
@@ -59,10 +63,11 @@ describe('Integrations issue sync', () => {
                 .get(`/repos/${repo}/issues`).query((q) => q.since === undefined)
                 .matchHeader('authorization', 'Bearer gh-token')
                 .reply(200, [gh(3, 'open'), gh(2, 'closed'), gh(1, 'open'), gh(4, 'open', { pull_request: {} })]);
+            visibility('https://api.github.com', `/repos/${repo}`, { private: true });
 
             const response = await sync(integrationId);
             expect(response.status).toBe(200);
-            expect(response.data.response).toEqual({ synced: 3 });
+            expect(response.data.response).toEqual({ synced: 3, status: 'done', reason: null, tasksCreated: 3, comments: 'started' });
 
             const tasks = await tasksOfGoal(goalId);
             expect(tasks.map((t) => t.description)).toEqual(['GH 1', 'GH 2', 'GH 3']);
@@ -78,9 +83,10 @@ describe('Integrations issue sync', () => {
             nock('https://api.github.com')
                 .get(`/repos/${repo}/issues`).query((q) => typeof q.since === 'string' && q.sort === 'updated')
                 .reply(200, [gh(1, 'closed', { title: 'GH 1 done' })]);
+            visibility('https://api.github.com', `/repos/${repo}`, { private: true });
 
             const response = await sync(integrationId);
-            expect(response.data.response).toEqual({ synced: 0 });
+            expect(response.data.response).toEqual({ synced: 0, status: 'done', reason: null, tasksCreated: 0, comments: 'already_running' });
 
             const tasks = await tasksOfGoal(goalId);
             expect(tasks).toHaveLength(3);
@@ -88,12 +94,12 @@ describe('Integrations issue sync', () => {
             expect((await mappingsOf(integrationId))[0].issue_state).toBe('closed');
         });
 
-        it('reports zero and stays quiet when the provider is unreachable', async () => {
+        it('reports the failure, not a success, when the provider is unreachable', async () => {
             nock('https://api.github.com').get(`/repos/${repo}/issues`).query(true).reply(502, 'bad gateway');
 
             const response = await sync(integrationId);
             expect(response.status).toBe(200);
-            expect(response.data.response).toEqual({ synced: 0 });
+            expect(response.data.response).toEqual({ synced: 0, status: 'failed', reason: 'provider_error', tasksCreated: 0, comments: 'not_started' });
             expect(await tasksOfGoal(goalId)).toHaveLength(3);
         });
     });
@@ -109,8 +115,9 @@ describe('Integrations issue sync', () => {
         it('imports the issues the first time', async () => {
             firstId = await insertIntegration({ provider: 'github', projectId: goalId, repoFullName: repo, accessToken: 'gh-token' });
             nock('https://api.github.com').get(`/repos/${repo}/issues`).query(true).reply(200, [gh(2, 'open'), gh(1, 'open')]);
+            visibility('https://api.github.com', `/repos/${repo}`, { private: false });
 
-            expect((await sync(firstId)).data.response).toEqual({ synced: 2 });
+            expect((await sync(firstId)).data.response).toEqual(synced(2));
             taskIds = (await ofRepo()).map((t) => t.id);
             expect(taskIds).toHaveLength(2);
         });
@@ -123,8 +130,9 @@ describe('Integrations issue sync', () => {
             const secondId = await insertIntegration({ provider: 'github', projectId: goalId, repoFullName: repo, accessToken: 'gh-token' });
             nock('https://api.github.com').get(`/repos/${repo}/issues`).query((q) => q.since === undefined)
                 .reply(200, [gh(3, 'open'), gh(2, 'closed', 'RC 2 renamed'), gh(1, 'open')]);
+            visibility('https://api.github.com', `/repos/${repo}`, { private: false });
 
-            expect((await sync(secondId)).data.response).toEqual({ synced: 1 });
+            expect((await sync(secondId)).data.response).toEqual(synced(1));
 
             const tasks = await ofRepo();
             expect(tasks).toHaveLength(3);
@@ -137,8 +145,9 @@ describe('Integrations issue sync', () => {
         it('leaves a task alone while another integration still owns it', async () => {
             const thirdId = await insertIntegration({ provider: 'github', projectId: goalId, repoFullName: repo, accessToken: 'gh-token' });
             nock('https://api.github.com').get(`/repos/${repo}/issues`).query(true).reply(200, [gh(1, 'open')]);
+            visibility('https://api.github.com', `/repos/${repo}`, { private: false });
 
-            expect((await sync(thirdId)).data.response).toEqual({ synced: 1 });
+            expect((await sync(thirdId)).data.response).toEqual(synced(1));
 
             const mapped = (await mappingsOf(thirdId))[0];
             expect(taskIds).not.toContain(mapped.task_id);
@@ -160,9 +169,10 @@ describe('Integrations issue sync', () => {
                 .get('/user').matchHeader('authorization', 'Bearer gl-token').reply(200, {})
                 .get('/projects/4242/issues').query(true)
                 .reply(200, [{ iid: 10, title: 'GL 10', description: null, state: 'opened', web_url: '' }]);
+            visibility('https://gitlab.com/api/v4', '/projects/4242', { visibility: 'internal' });
 
             const response = await sync(integrationId);
-            expect(response.data.response).toEqual({ synced: 1 });
+            expect(response.data.response).toEqual(synced(1));
             expect(await mappingsOf(integrationId)).toMatchObject([{ issue_number: 10, issue_state: 'open' }]);
             expect((await tasksOfGoal(goalId)).at(-1)).toMatchObject({ description: 'GL 10', source_url: 'https://gitlab.com/sync-it/gitlab/-/issues/10' });
         });
@@ -173,13 +183,15 @@ describe('Integrations issue sync', () => {
                 .reply(200, { access_token: 'gl-token-2', refresh_token: 'gl-refresh-2' });
             nock('https://gitlab.com/api/v4').get('/projects/4242/issues').query(true)
                 .matchHeader('authorization', 'Bearer gl-token-2').reply(200, []);
+            visibility('https://gitlab.com/api/v4', '/projects/4242', { visibility: 'internal' });
 
-            expect((await sync(integrationId)).data.response).toEqual({ synced: 0 });
+            expect((await sync(integrationId)).data.response).toEqual(synced(0));
 
             // The next probe must use the rotated token straight from the database.
             nock('https://gitlab.com/api/v4')
                 .get('/user').matchHeader('authorization', 'Bearer gl-token-2').reply(200, {})
                 .get('/projects/4242/issues').query(true).reply(200, []);
+            visibility('https://gitlab.com/api/v4', '/projects/4242', { visibility: 'internal' });
             expect((await sync(integrationId)).status).toBe(200);
         });
     });
@@ -196,15 +208,25 @@ describe('Integrations issue sync', () => {
                 .get('/repos/sync-it/gitea/issues').query((q) => q.type === 'issues')
                 .matchHeader('authorization', 'Bearer gt-token')
                 .reply(200, [{ number: 5, title: 'GT 5', body: 'b', state: 'closed', html_url: '' }]);
+            visibility('https://gitea.com/api/v1', '/repos/sync-it/gitea', { private: false });
 
-            expect((await sync(integrationId)).data.response).toEqual({ synced: 1 });
+            expect((await sync(integrationId)).data.response).toEqual(synced(1));
             expect(await mappingsOf(integrationId)).toMatchObject([{ issue_number: 5, issue_state: 'closed' }]);
             expect((await tasksOfGoal(goalId)).at(-1)).toMatchObject({ description: 'GT 5', complete: true, source_url: 'https://gitea.com/sync-it/gitea/issues/5' });
         });
     });
 
-    it('syncs nothing for an integration that has no repository selected yet', async () => {
+    it('refuses an integration that has no repository selected yet', async () => {
         const bare = await insertIntegration({ provider: 'github', projectId: goalId, accessToken: 'gh-token' });
-        expect((await sync(bare)).data.response).toEqual({ synced: 0 });
+        const response = await sync(bare);
+        expect(response.status).toBe(409);
+        expect(response.data).toBe('No repository is selected for this integration');
+    });
+
+    it('refuses a turned-off integration without calling the provider', async () => {
+        const off = await insertIntegration({ provider: 'github', projectId: goalId, repoFullName: 'sync-it/off', accessToken: 'gh-token', isActive: false });
+        const response = await sync(off);
+        expect(response.status).toBe(409);
+        expect(response.data).toBe('The integration is turned off');
     });
 });

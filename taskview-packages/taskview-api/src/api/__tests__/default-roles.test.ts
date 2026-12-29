@@ -41,6 +41,20 @@ describe('Default roles of a new project', () => {
     ]))
   })
 
+  it('T-328 gives no default role the permission to post comments to the git provider', async () => {
+    expect(await rolePermissionNames('editor')).not.toContain(TvPermissions.COMMENT_CAN_POST_EXTERNAL)
+    expect(await rolePermissionNames('executor')).not.toContain(TvPermissions.COMMENT_CAN_POST_EXTERNAL)
+  })
+
+  it('T-328 lists the permission to post comments to the git provider in the catalogue', async () => {
+    const catalogue = await api.collaboration.fetchAllPermissions()
+    const permission = catalogue!.find((p) => p.name === TvPermissions.COMMENT_CAN_POST_EXTERNAL) as
+      | { name: string; description?: string | null; descriptionLocales?: Record<string, string> | null }
+      | undefined
+    expect(permission).toBeDefined()
+    expect(permission!.description).toBeTruthy()
+  })
+
   it('keeps the executor on view and log only', async () => {
     const names = await rolePermissionNames('executor')
 

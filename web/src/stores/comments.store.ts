@@ -1,12 +1,14 @@
-import { isEndpointRateLimit } from '@/helpers/rateLimit'
 import { defineStore } from 'pinia'
 import { isAxiosError } from 'axios'
-import type { TvComment, TvCommentCreateArgs, TvCommentMentionable, TvCommentUpdateArgs } from 'taskview-api'
+import type { TvComment, TvCommentMentionable } from 'taskview-api'
 import { $tvApi } from '@/plugins/axios'
 import { logError } from '@/helpers/Helper'
 import { COMMENT_MARKS } from '@/helpers/commentMarks'
+import { commentWriteError, isEndpointStatus } from '@/helpers/commentErrors'
+import { INTEGRATION_PROVIDERS } from '@/components/features/integrations/integrationProviders'
 import type {
   CommentThreadState,
+  CommentsCreateArgs,
   CommentsLoadAroundArgs,
   CommentsRefreshRootArgs,
   CommentsRemoteChangeArgs,
@@ -16,6 +18,7 @@ import type {
   CommentsSetMarkArgs,
   CommentsShowPageArgs,
   CommentsStoreState,
+  CommentsUpdateArgs,
   CommentsWriteOutcome,
 } from '@/types/comments.types'
 
@@ -105,7 +108,7 @@ export const useCommentsStore = defineStore('comments', {
       return true
     },
 
-    async create(args: TvCommentCreateArgs): Promise<CommentsWriteOutcome> {
+    async create(args: CommentsCreateArgs): Promise<CommentsWriteOutcome> {
       try {
         const comment = await $tvApi.comments.create(args)
         if (comment.parentId === null && this.threads[args.taskId]?.nextAfterId) await this.fetchThread(args.taskId)
@@ -115,11 +118,28 @@ export const useCommentsStore = defineStore('comments', {
         void this.fetchTaskState(args.taskId)
         return { comment, errorKey: null }
       } catch (err) {
-        return { comment: null, errorKey: this.errorKeyOf(err, 'comments.errors.sendFailed') }
+        const parentGone = isEndpointStatus(err, 400) ? await this.importedParentGone(args) : null
+        if (parentGone) {
+          logError(err)
+          return { comment: null, errorKey: 'comments.errors.parentDeletedExternal', errorParams: parentGone }
+        }
+        const statusKeys = args.postExternal
+          ? { 403: 'comments.errors.externalForbidden', 409: 'comments.errors.externalUnavailable', 429: 'comments.errors.externalRateLimited' }
+          : {}
+        return { comment: null, ...commentWriteError({ err, fallback: 'comments.errors.sendFailed', provider: args.provider, statusKeys }) }
       }
     },
 
-    async update(args: TvCommentUpdateArgs): Promise<CommentsWriteOutcome> {
+    async importedParentGone(args: CommentsCreateArgs): Promise<Record<string, string> | null> {
+      const parent = this.threads[args.taskId]?.items.find((item) => item.id === args.parentId)
+      if (!parent?.external) return null
+      await this.refreshRoot({ taskId: args.taskId, rootId: parent.id })
+      const current = this.threads[args.taskId]?.items.find((item) => item.id === parent.id)
+      if (current && !current.deleted) return null
+      return { provider: INTEGRATION_PROVIDERS[parent.external.provider].label }
+    },
+
+    async update(args: CommentsUpdateArgs): Promise<CommentsWriteOutcome> {
       try {
         const comment = await $tvApi.comments.update(args)
         this.applyWritten(comment)
@@ -127,7 +147,9 @@ export const useCommentsStore = defineStore('comments', {
         if (comment.decidedAt) void this.fetchMarked({ taskId: comment.taskId, mark: 'decision' })
         return { comment, errorKey: null }
       } catch (err) {
-        return { comment: null, errorKey: this.errorKeyOf(err, 'comments.errors.saveFailed') }
+        const outboundKeys = args.provider ? { 403: 'comments.errors.externalForbidden', 429: 'comments.errors.externalRateLimited' } : {}
+        const statusKeys = args.imported ? { 409: 'comments.errors.externalReadOnly' } : outboundKeys
+        return { comment: null, ...commentWriteError({ err, fallback: 'comments.errors.saveFailed', provider: args.provider, statusKeys }) }
       }
     },
 
@@ -204,14 +226,16 @@ export const useCommentsStore = defineStore('comments', {
     },
 
     refreshLoaded() {
-      for (const [id, thread] of Object.entries(this.threads)) {
-        if (!thread.loaded) continue
-        const taskId = Number(id)
-        const middle = thread.items[Math.floor(thread.items.length / 2)]
-        if (thread.nextAfterId !== null && middle) void this.loadAround({ taskId, commentId: middle.id })
-        else void this.fetchThread(taskId)
-        void this.fetchMarks(taskId)
-      }
+      for (const id of Object.keys(this.threads)) this.reloadThread(Number(id))
+    },
+
+    reloadThread(taskId: number) {
+      const thread = this.threads[taskId]
+      if (!thread?.loaded) return
+      const middle = thread.items[Math.floor(thread.items.length / 2)]
+      if (thread.nextAfterId !== null && middle) void this.loadAround({ taskId, commentId: middle.id })
+      else void this.fetchThread(taskId)
+      void this.fetchMarks(taskId)
     },
 
     forget(taskId: number) {
@@ -285,11 +309,6 @@ export const useCommentsStore = defineStore('comments', {
         }
       }
       return this.threads[taskId]
-    },
-
-    errorKeyOf(err: unknown, fallback: string): string {
-      logError(err)
-      return isEndpointRateLimit(err) ? 'comments.errors.rateLimited' : fallback
     },
   },
 })

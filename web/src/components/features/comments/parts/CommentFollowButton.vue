@@ -8,6 +8,8 @@
       variant="soft"
       size="xs"
       :aria-pressed="following"
+      :aria-label="following ? t('comments.following') : t('comments.follow')"
+      :ui="compact ? { label: 'hidden @md:inline' } : undefined"
       data-testid="comments-follow"
       @click="toggle"
     />
@@ -21,6 +23,7 @@ import { useCommentsStore } from '@/stores/comments.store'
 
 const props = defineProps<{
   taskId: number
+  compact?: boolean
 }>()
 
 const { t } = useI18n()

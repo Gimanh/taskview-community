@@ -40,6 +40,7 @@ export function useGoalPermissionsFor(goalRef: Ref<GoalItem | null>) {
     canViewComments: can('COMMENT_CAN_VIEW'),
     canAddComments: can('COMMENT_CAN_ADD'),
     canManageComments: can('COMMENT_CAN_MANAGE'),
+    canPostCommentsExternal: can('COMMENT_CAN_POST_EXTERNAL'),
     canAddTask: can('COMPONENT_CAN_ADD_TASKS'),
     canEditTaskDeadline: can('TASK_CAN_EDIT_DEADLINE'),
     canViewTaskPriority: can('TASK_CAN_WATCH_PRIORITY'),
@@ -122,6 +123,7 @@ export const useGoalPermissions = () => {
   const canViewComments = computed(() => permissions.COMMENT_CAN_VIEW)
   const canAddComments = computed(() => permissions.COMMENT_CAN_ADD)
   const canManageComments = computed(() => permissions.COMMENT_CAN_MANAGE)
+  const canPostCommentsExternal = computed(() => permissions.COMMENT_CAN_POST_EXTERNAL)
 
   return {
     permissions,
@@ -173,5 +175,6 @@ export const useGoalPermissions = () => {
     canViewComments,
     canAddComments,
     canManageComments,
+    canPostCommentsExternal,
   }
 }

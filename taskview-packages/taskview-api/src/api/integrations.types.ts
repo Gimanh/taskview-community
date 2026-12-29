@@ -2,6 +2,37 @@ export type IntegrationProvider = 'github' | 'gitlab' | 'gitea';
 
 export type IntegrationAuthType = 'oauth' | 'github_app';
 
+export type IntegrationCommentEvents = 'subscribed' | 'missing' | 'failed';
+
+export type IntegrationRepoVisibility = 'public' | 'internal' | 'private';
+
+export type IntegrationCommentSettings = {
+    sendComments: boolean;
+    composerDefaultOn: boolean;
+};
+
+export type IntegrationCommentSyncState = 'running' | 'done' | 'partial' | 'failed';
+
+export type IntegrationCommentSyncReason =
+    | 'rate_limited'
+    | 'no_access'
+    | 'provider_error'
+    | 'too_many_comments'
+    | 'budget_exceeded'
+    | 'interrupted';
+
+export type IntegrationCommentSync = {
+    state: IntegrationCommentSyncState | null;
+    startedAt: string | null;
+    finishedAt: string | null;
+    issuesDone: number;
+    issuesTotal: number;
+    imported: number;
+    updated: number;
+    deleted: number;
+    reason: IntegrationCommentSyncReason | null;
+};
+
 export type IntegrationItem = {
     id: number;
     provider: IntegrationProvider;
@@ -12,6 +43,10 @@ export type IntegrationItem = {
     isActive: boolean;
     createdAt: string | null;
     updatedAt: string | null;
+    commentEvents: IntegrationCommentEvents | null;
+    commentSettings: IntegrationCommentSettings;
+    repoVisibility: IntegrationRepoVisibility | null;
+    commentSync: IntegrationCommentSync;
 };
 
 export type IntegrationArgAdd = {
@@ -34,6 +69,18 @@ export type IntegrationArgSelectRepo = {
     repoFullName: string;
     repoExternalId: string;
 };
+
+export type IntegrationArgCommentSettings = {
+    integrationId: number;
+    sendComments?: boolean;
+    composerDefaultOn?: boolean;
+};
+
+export type IntegrationSyncStatus = 'done' | 'failed' | 'in_progress';
+
+export type IntegrationSyncReason = 'no_access' | 'provider_error';
+
+export type IntegrationSyncComments = 'started' | 'already_running' | 'not_started';
 
 export type RepoItem = {
     id: number;
@@ -58,4 +105,11 @@ export type IntegrationResponseToggle = IntegrationItem | null;
 export type IntegrationResponseDelete = boolean;
 export type IntegrationResponseSelectRepo = IntegrationItem | null;
 export type IntegrationResponseRepos = RepoItem[];
-export type IntegrationResponseSync = { synced: number };
+export type IntegrationResponseSync = {
+    synced: number;
+    status: IntegrationSyncStatus;
+    reason: IntegrationSyncReason | null;
+    tasksCreated: number;
+    comments: IntegrationSyncComments;
+};
+export type IntegrationResponseCommentSettings = IntegrationItem;

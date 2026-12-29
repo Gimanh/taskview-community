@@ -1,6 +1,14 @@
 import { defineStore } from 'pinia'
-import type { IntegrationArgAdd, IntegrationItem, IntegrationsConfig, RepoItem } from 'taskview-api'
+import type {
+  IntegrationArgAdd,
+  IntegrationArgCommentSettings,
+  IntegrationItem,
+  IntegrationResponseSync,
+  IntegrationsConfig,
+  RepoItem,
+} from 'taskview-api'
 import { $tvApi } from '@/plugins/axios'
+import { logError } from '@/helpers/Helper'
 
 interface IntegrationsStoreState {
   loading: boolean
@@ -8,6 +16,7 @@ interface IntegrationsStoreState {
   repos: RepoItem[]
   reposLoading: boolean
   config: IntegrationsConfig | null
+  projectId: number | null
 }
 
 export const useIntegrationsStore = defineStore('integrations', {
@@ -17,8 +26,10 @@ export const useIntegrationsStore = defineStore('integrations', {
     repos: [],
     reposLoading: false,
     config: null,
+    projectId: null,
   }),
   getters: {
+    commentSyncRunning: (state): boolean => state.integrations.some((item) => item.commentSync?.state === 'running'),
     githubAppEnabled: (state): boolean => !!state.config?.githubApp.enabled,
     githubAppInstallUrl: (state): string | null => state.config?.githubApp.installUrl ?? null,
   },
@@ -32,9 +43,29 @@ export const useIntegrationsStore = defineStore('integrations', {
     async fetchIntegrations(projectId: number): Promise<void> {
       if (this.loading) return
       this.loading = true
+      this.projectId = projectId
       const result = await $tvApi.integrations.fetchIntegrations(projectId)
       this.integrations = result || []
       this.loading = false
+    },
+
+    async refreshIntegrations(projectId: number): Promise<void> {
+      if (this.loading) return
+      const result = await $tvApi.integrations.fetchIntegrations(projectId).catch(logError)
+      if (!result || this.loading || this.projectId !== projectId) return
+      this.integrations = result
+    },
+
+    replaceIntegration(item: IntegrationItem) {
+      const index = this.integrations.findIndex((i) => i.id === item.id)
+      if (index !== -1) this.integrations[index] = item
+    },
+
+    async updateCommentSettings(args: IntegrationArgCommentSettings): Promise<boolean> {
+      const item = await $tvApi.integrations.updateCommentSettings(args).catch(logError)
+      if (!item) return false
+      this.replaceIntegration(item)
+      return true
     },
 
     async addIntegration(data: IntegrationArgAdd): Promise<IntegrationItem | null> {
@@ -69,9 +100,8 @@ export const useIntegrationsStore = defineStore('integrations', {
       this.reposLoading = false
     },
 
-    async syncIntegration(integrationId: number): Promise<boolean> {
-      const result = await $tvApi.integrations.syncIntegration(integrationId)
-      return !!(result && result.synced >= 0)
+    async syncIntegration(integrationId: number): Promise<IntegrationResponseSync> {
+      return $tvApi.integrations.syncIntegration(integrationId)
     },
 
     async selectRepo(integrationId: number, repo: RepoItem): Promise<void> {
