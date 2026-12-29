@@ -27,6 +27,7 @@ export default class IntegrationsRoutes implements Routable {
         this.router.patch('/toggle', [IsLoggedIn, CanManageIntegrations(IntegrationAccessTargets.integrationFromBodyId)], this.controller.toggleIntegration);
         this.router.patch('/select-repo', [IsLoggedIn, CanManageIntegrations(IntegrationAccessTargets.integrationFromBody)], this.controller.selectRepo);
         this.router.post('/sync', [IsLoggedIn, CanManageIntegrations(IntegrationAccessTargets.integrationFromBody)], this.controller.syncIntegration);
+        this.router.patch('/comment-settings', [IsLoggedIn, CanManageIntegrations(IntegrationAccessTargets.integrationFromBody)], this.controller.updateCommentSettings);
         this.router.get('/repos', [IsLoggedIn, CanManageIntegrations(IntegrationAccessTargets.integrationFromQuery)], this.controller.fetchRepos);
         this.router.get('/config', [IsLoggedIn], this.controller.fetchConfig);
         this.router.get('/oauth/:provider', this.controller.initiateOAuth);

@@ -19,6 +19,7 @@ const repositoryMock = {
     updateLastSyncedAt: vi.fn(),
     updateTokens: vi.fn(),
     updateWebhook: vi.fn(),
+    updateRepoVisibility: vi.fn(),
     existsRepoInProject: vi.fn(),
     updateRepo: vi.fn(),
 }
@@ -56,6 +57,17 @@ const integration = (overrides: Partial<IntegrationsSchemaTypeForSelect> = {}): 
     webhookSecretEncrypted: null,
     isActive: true,
     lastSyncedAt: null,
+    commentEvents: null,
+    commentsOutboundEnabled: false,
+    commentsOutboundDefaultOn: false,
+    repoVisibility: null,
+    syncLockedUntil: null,
+    commentsSyncState: null,
+    commentsSyncStartedAt: null,
+    commentsSyncHeartbeatAt: null,
+    commentsSyncFinishedAt: null,
+    commentsSyncCursor: null,
+    commentsSyncResult: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
@@ -398,7 +410,7 @@ describe('selectRepo and webhook registration', () => {
         await manager.selectRepo({ integrationId: 11, repoFullName: 'victim/private/git/refs/heads/main?', repoExternalId: '77' })
         await vi.waitFor(() => expect(repositoryMock.updateWebhook).toHaveBeenCalled())
 
-        expect(repositoryMock.updateRepo).toHaveBeenCalledWith({ integrationId: 11, repoFullName: 'o/r', repoExternalId: '77' })
+        expect(repositoryMock.updateRepo).toHaveBeenCalledWith({ integrationId: 11, repoFullName: 'o/r', repoExternalId: '77', repoVisibility: 'private' })
     })
 
     it('refuses to re-point an integration that already has a repository', async () => {
@@ -423,9 +435,10 @@ describe('selectRepo and webhook registration', () => {
         expect(await manager.selectRepo(selection)).toBeTruthy()
         await vi.waitFor(() => expect(repositoryMock.updateWebhook).toHaveBeenCalled())
 
-        const [id, webhookId, secretEncrypted] = repositoryMock.updateWebhook.mock.calls[0]
+        const [{ integrationId: id, webhookId, webhookSecretEncrypted: secretEncrypted, commentEvents }] = repositoryMock.updateWebhook.mock.calls[0]
         expect(id).toBe(11)
         expect(webhookId).toBe('55')
+        expect(commentEvents).toBe('subscribed')
         expect(receivedSecret).toHaveLength(64)
         expect(decrypt(secretEncrypted)).toBe(receivedSecret)
         expect(secretEncrypted).not.toContain(receivedSecret)

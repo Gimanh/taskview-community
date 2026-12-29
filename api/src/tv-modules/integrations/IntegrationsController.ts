@@ -11,6 +11,7 @@ import { verifyGitHubWebhookSignature, GITHUB_BASE_URL } from './providers/githu
 import { getGitHubAppWebhookSecret, isGitHubAppConfigured } from './providers/github-app.provider';
 import { verifyGitLabWebhookToken, GITLAB_BASE_URL } from './providers/gitlab.provider';
 import { verifyGiteaWebhookSignature, GITEA_BASE_URL } from './providers/gitea.provider';
+import { IntegrationsWebhookComments } from './IntegrationsWebhookComments';
 import {
     INTEGRATIONS_OAUTH_NONCE_COOKIE,
     INTEGRATIONS_OAUTH_NONCE_PATH,
@@ -22,6 +23,8 @@ import {
     type IntegrationsSwitchResult,
     type CanManageIntegrationsArgs,
     IntegrationsArkTypeAdd,
+    IntegrationsArkTypeCommentSettings,
+    IntegrationsArkTypeSync,
     IntegrationsArkTypeDelete,
     IntegrationsArkTypeFetch,
     IntegrationsArkTypeSelectRepo,
@@ -38,6 +41,10 @@ const NONCE_COOKIE_OPTIONS = {
 };
 
 const ISSUE_ACTIONS: IntegrationIssueAction[] = ['opened', 'edited', 'closed', 'reopened'];
+
+const GITHUB_EVENTS = ['issues', 'issue_comment', 'ping'];
+const GITEA_EVENTS = ['issues', 'issue_comment'];
+const GITLAB_KINDS = ['issue', 'note'];
 
 const GITLAB_ISSUE_ACTIONS: Record<string, IntegrationIssueAction> = {
     open: 'opened',
@@ -244,15 +251,38 @@ export default class IntegrationsController {
 
     syncIntegration = async (req: Request, res: Response) => {
         try {
-            const integrationId = Number(req.body.integrationId);
-            if (!integrationId || isNaN(integrationId)) {
+            const out = IntegrationsArkTypeSync(req.body ?? {});
+            if (out instanceof type.errors) {
                 return res.status(400).send('integrationId is required');
             }
-            const synced = await req.appUser.integrationsManager.syncIssues(integrationId);
-            return res.tvJson({ synced });
+            const result = await req.appUser.integrationsManager.sync(out.integrationId);
+            if (!result.ok) return res.status(result.status).send(result.message);
+            return res.tvJson(result.data);
         } catch (err) {
             logError(err);
-            return res.tvJson({ synced: 0 });
+            return res.status(500).send('Sync failed');
+        }
+    };
+
+    updateCommentSettings = async (req: Request, res: Response) => {
+        try {
+            const out = IntegrationsArkTypeCommentSettings(req.body ?? {});
+            if (out instanceof type.errors) {
+                return res.status(400).send(out.summary);
+            }
+            if (out.sendComments === undefined && out.composerDefaultOn === undefined) {
+                return res.status(400).send('Pass sendComments or composerDefaultOn');
+            }
+            const result = await req.appUser.integrationsManager.updateCommentSettings({
+                integrationId: out.integrationId,
+                sendComments: out.sendComments,
+                composerDefaultOn: out.composerDefaultOn,
+            });
+            if (!result.ok) return res.status(result.status).send(result.message);
+            return res.tvJson(result.data);
+        } catch (err) {
+            logError(err);
+            return res.status(500).send('Could not update the comment settings');
         }
     };
 
@@ -265,7 +295,7 @@ export default class IntegrationsController {
                 return res.status(401).send('Missing signature');
             }
 
-            if (event !== 'issues') {
+            if (!GITHUB_EVENTS.includes(event)) {
                 return res.status(200).send('OK');
             }
 
@@ -292,6 +322,12 @@ export default class IntegrationsController {
                 : [];
             if (integrations.length === 0) {
                 return res.status(401).send('Invalid signature');
+            }
+
+            if (event !== 'issues') {
+                const commentEvent = event === 'issue_comment' ? IntegrationsWebhookComments.fromGitHub(req.body) : null;
+                if (commentEvent) await manager.applyCommentEvent({ integrations, event: commentEvent });
+                return res.status(200).send('OK');
             }
 
             const issue = req.body.issue;
@@ -361,7 +397,7 @@ export default class IntegrationsController {
 
             const issue = req.body.issue;
             const repository = req.body.repository;
-            if (event !== 'issues' || !issue || !repository?.id || !repository?.full_name) {
+            if ((event !== 'issues' && event !== 'issue_comment') || !issue || !repository?.id || !repository?.full_name) {
                 return res.status(200).send('OK');
             }
 
@@ -369,6 +405,14 @@ export default class IntegrationsController {
                 installationId: String(installationId),
                 repoExternalId: String(repository.id),
             });
+            if (event === 'issue_comment') {
+                const commentEvent = IntegrationsWebhookComments.fromGitHub(req.body);
+                if (commentEvent && integrations.length > 0) {
+                    await manager.applyCommentEvent({ integrations, event: commentEvent });
+                    await manager.markAppCommentEventsSubscribed(integrations);
+                }
+                return res.status(200).send('OK');
+            }
             await manager.applyIssueEvent({
                 integrations,
                 action: this.toIssueAction(action),
@@ -400,7 +444,7 @@ export default class IntegrationsController {
                 return res.status(401).send('Missing signature');
             }
 
-            if (event !== 'issues') {
+            if (!GITEA_EVENTS.includes(event)) {
                 return res.status(200).send('OK');
             }
 
@@ -427,6 +471,12 @@ export default class IntegrationsController {
                 : [];
             if (integrations.length === 0) {
                 return res.status(401).send('Invalid signature');
+            }
+
+            if (event === 'issue_comment') {
+                const commentEvent = IntegrationsWebhookComments.fromGitea(req.body);
+                if (commentEvent) await manager.applyCommentEvent({ integrations, event: commentEvent });
+                return res.status(200).send('OK');
             }
 
             const issue = req.body.issue;
@@ -460,7 +510,7 @@ export default class IntegrationsController {
                 return res.status(401).send('Missing token');
             }
 
-            if (req.body?.object_kind !== 'issue') {
+            if (!GITLAB_KINDS.includes(req.body?.object_kind)) {
                 return res.status(200).send('OK');
             }
 
@@ -484,6 +534,12 @@ export default class IntegrationsController {
             });
             if (integrations.length === 0) {
                 return res.status(401).send('Invalid token');
+            }
+
+            if (req.body.object_kind === 'note') {
+                const commentEvent = IntegrationsWebhookComments.fromGitLab(req.body);
+                if (commentEvent) await manager.applyCommentEvent({ integrations, event: commentEvent });
+                return res.status(200).send('OK');
             }
 
             const attrs = req.body.object_attributes;

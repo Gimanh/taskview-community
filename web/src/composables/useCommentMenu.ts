@@ -13,13 +13,14 @@ export function provideCommentMenu(): CommentMenuContext {
   const target = shallowRef<CommentMenuTarget | null>(null)
 
   const actionsFor = (comment: TvComment): CommentMenuActions => {
-    const ownWritable = comment.author?.id === userStore.payloadData?.id && canAddComments.value
+    const imported = !!comment.external
+    const ownWritable = !imported && comment.author?.id === userStore.payloadData?.id && canAddComments.value
     return {
       edit: ownWritable,
       pin: canAddComments.value && canViewComments.value,
       decide: canAddComments.value && canViewComments.value,
       createTask: canAddTask.value,
-      remove: canManageComments.value || ownWritable,
+      remove: !imported && (canManageComments.value || ownWritable),
     }
   }
   const hasActions = (comment: TvComment) => Object.values(actionsFor(comment)).some(Boolean)

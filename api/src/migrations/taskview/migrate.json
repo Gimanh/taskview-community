@@ -1015,5 +1015,30 @@
         "description": [
             "New table tv_auth.calendar_feeds: one calendar subscription (iCal) feed per user. token_hash is the SHA-256 of the secret link token and is used for lookup; token_encrypted is the same token AES-256-GCM encrypted with ENCRYPTION_KEY so the owner can see the link again. Both are NULL while the feed is turned off; the settings (scope, include_completed, locale) are kept. last_accessed_at is the last successful fetch by a calendar app."
         ]
+    },
+    "1.82.0": {
+        "version": "1.82.0",
+        "name": "Issue comment sync",
+        "releaseDate": "20261226",
+        "scripts": [
+            "/1.82.0/0.alter-comments-provider.sql",
+            "/1.82.0/1.alter-comments-external-author.sql",
+            "/1.82.0/2.alter-comments-outbound.sql",
+            "/1.82.0/3.alter-integrations-comments.sql",
+            "/1.82.0/4.alter-integration-task-map-comments.sql",
+            "/1.82.0/5.comment-post-external-permission.sql",
+            "/1.82.0/6.create-integration-task-map-task-index.sql",
+            "/1.82.0/7.create-comment-external-actions.sql"
+        ],
+        "description": [
+            "New columns tv_comments.comments.origin, provider, provider_comment_id, provider_updated_at, provider_truncated: origin NULL is an ordinary comment, 'provider' a comment imported from a linked GitHub/GitLab/Gitea issue (read-only, author_id NULL), 'taskview' a TaskView comment sent to the issue. (task_id, provider, provider_comment_id) is unique, so one provider comment maps to one row per task. provider_updated_at is the provider version stored; provider_truncated marks a cut body.",
+            "New columns tv_comments.comments.external_login, external_avatar_url, external_url: the provider author and the link to the original comment (for a sent comment, the link to its copy on the provider).",
+            "New columns tv_comments.comments.outbound_*: delivery of a TaskView comment to the provider. outbound_status pending/posted/failed/deleted_remote, outbound_error the failure reason, outbound_integration_id the integration it is sent through, outbound_version / outbound_posted_version / outbound_attempt_version track edits to send, outbound_attempts, outbound_queued_at, outbound_attempted_at (set before every POST) and outbound_locked_until (per-comment lease).",
+            "New columns tasks.integrations.comment_events (whether the webhook or GitHub App delivers comment events), comments_outbound_enabled and comments_outbound_default_on (sending TaskView comments, off by default), repo_visibility, sync_locked_until (one issue sync at a time) and comments_sync_* (state, start, heartbeat, finish, cursor and result of the comment sync started by the manual Sync button).",
+            "New columns tasks.integration_task_map.comments_synced_at, comments_manual_synced_at, comments_sync_lease_until: throttle and lease of the per-issue comment reconcile run when a task is opened or its sync button is pressed.",
+            "New permission comment_can_post_external (group comments): post own comments to the linked git issue. Not granted to any role; the project owner holds it implicitly.",
+            "New index tasks.integration_task_map(task_id): the task → issue lookup now runs whenever a task's comments are opened and on every comment sent to the provider.",
+            "New table tv_comments.comment_external_actions: one row per comment sent or edited towards the provider ('send') and per press of a task's comment sync button ('sync'), counted per user over a time window for COMMENTS_EXTERNAL_RATE_LIMIT_PER_HOUR and the sync button cap. Rows older than a day can be removed."
+        ]
     }
 }

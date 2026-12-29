@@ -11,6 +11,8 @@ import type {
     IntegrationResponseRepos,
     IntegrationResponseSelectRepo,
     IntegrationResponseSync,
+    IntegrationArgCommentSettings,
+    IntegrationResponseCommentSettings,
     IntegrationResponseToggle,
 } from "./integrations.types";
 
@@ -68,6 +70,12 @@ export default class TvIntegrationsApi extends TvApiBase {
     public async syncIntegration(integrationId: number) {
         return this.request(
             this.$axios.post<AppResponse<IntegrationResponseSync>>(`${this.moduleUrl}/sync`, { integrationId })
+        );
+    }
+
+    public async updateCommentSettings(args: IntegrationArgCommentSettings) {
+        return this.request(
+            this.$axios.patch<AppResponse<IntegrationResponseCommentSettings>>(`${this.moduleUrl}/comment-settings`, args)
         );
     }
 }

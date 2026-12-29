@@ -4,7 +4,7 @@
     class="flex items-start gap-2"
     :data-testid="comment.parentId === null ? 'comment' : 'comment-reply-item'"
     :data-comment-id="comment.id"
-    :data-own="isOwn"
+    :data-own="own"
     :style="color ? { '--comment-author-color': color } : undefined"
   >
     <p
@@ -12,18 +12,21 @@
       class="text-sm text-dimmed italic"
       data-testid="comment-deleted"
     >
-      {{ t('comments.deleted') }}
+      {{ deletedText }}
     </p>
 
     <UAvatar
       v-if="!comment.deleted"
+      :src="avatarUrl"
+      referrerpolicy="no-referrer"
       :text="initial"
-      :alt="authorName"
+      :alt="name"
       size="sm"
       :ui="{
         root: ['shrink-0 mt-0.5', color ? 'bg-(--comment-author-color)' : 'bg-accented'],
         fallback: color ? 'text-white font-semibold' : 'text-muted font-semibold',
       }"
+      data-testid="comment-avatar"
     />
 
     <div
@@ -31,93 +34,50 @@
       class="min-w-0 rounded-2xl px-3 py-2 ring-2 transition-shadow duration-700"
       :class="[
         'max-w-[85%]',
-        isOwn ? 'bg-primary/10' : 'bg-elevated',
+        own ? 'bg-primary/10' : 'bg-elevated',
         highlighted ? 'ring-primary/50' : 'ring-transparent',
       ]"
       data-testid="comment-bubble"
     >
-      <header class="flex items-start gap-2 min-w-0">
-        <div class="flex-1 min-w-0 flex flex-wrap items-baseline gap-x-2">
-          <span
-            class="text-sm font-medium truncate max-w-full"
-            data-testid="comment-author"
-          >{{ authorName }}</span>
-          <span class="text-xs text-dimmed">
-            <time :datetime="comment.createdAt">{{ createdAt }}</time>
-            <span
-              v-if="comment.editedAt"
-              data-testid="comment-edited"
-            > · {{ t('comments.edited') }}</span>
-          </span>
-          <UIcon
-            v-if="comment.pinnedAt"
-            name="i-lucide-pin"
-            class="size-3.5 self-center text-primary"
-            :aria-label="t('comments.pinned')"
-            data-testid="comment-pinned-mark"
-          />
-          <UBadge
-            v-if="comment.decidedAt"
-            :label="t('comments.decision')"
-            icon="i-lucide-badge-check"
-            color="primary"
-            variant="soft"
-            size="sm"
-            class="self-center"
-            data-testid="comment-decision-mark"
-          />
-        </div>
-        <UButton
-          v-if="canReply"
-          icon="i-lucide-reply"
-          color="neutral"
-          variant="soft"
-          size="xs"
-          class="shrink-0"
-          :aria-label="t('comments.reply')"
-          data-testid="comment-reply"
-          @click="emit('reply')"
-        >
-          <span class="hidden @md:inline">{{ t('comments.reply') }}</span>
-        </UButton>
-        <UButton
-          v-if="menu.hasActions(comment)"
-          ref="menuButton"
-          icon="i-lucide-ellipsis"
-          color="neutral"
-          variant="soft"
-          size="xs"
-          class="shrink-0"
-          aria-haspopup="menu"
-          :aria-expanded="menuOpen"
-          :aria-label="t('comments.actions')"
-          data-testid="comment-menu"
-          @click="showMenu"
-        />
-      </header>
+      <CommentItemHeader
+        :comment="comment"
+        :author-name="name"
+        :can-reply="canReply"
+        @reply="emit('reply')"
+      />
 
       <CommentBody
         class="mt-1"
         :html="comment.body"
+        :continued-url="comment.external?.truncated ? comment.external.url : null"
+        :provider="providerLabel"
       />
       <CommentAttachments
         v-if="comment.files.length > 0"
         class="mt-2"
         :files="comment.files"
       />
+      <CommentOutboundStatus
+        v-if="comment.outbound"
+        class="mt-1.5"
+        :comment="comment"
+        :outbound="comment.outbound"
+        :own="own"
+      />
     </div>
   </article>
 </template>
 
 <script setup lang="ts">
-import { computed, useTemplateRef } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { TvComment } from 'taskview-api'
-import { useUserStore } from '@/stores/user.store'
-import { useCommentAuthor } from '@/composables/useCommentAuthor'
-import { useCommentMenu } from '@/composables/useCommentMenu'
+import { useCommentDisplayAuthor } from '@/composables/useCommentDisplayAuthor'
+import { INTEGRATION_PROVIDERS } from '@/components/features/integrations/integrationProviders'
+import CommentItemHeader from './CommentItemHeader.vue'
 import CommentBody from './CommentBody.vue'
 import CommentAttachments from './CommentAttachments.vue'
+import CommentOutboundStatus from './CommentOutboundStatus.vue'
 
 const props = defineProps<{
   comment: TvComment
@@ -130,25 +90,12 @@ const emit = defineEmits<{
   reply: []
 }>()
 
-const { t, locale } = useI18n()
-const userStore = useUserStore()
+const { t } = useI18n()
 
-const menu = useCommentMenu()
-const menuButton = useTemplateRef('menuButton')
-const menuOpen = computed(() => menu.open.value && menu.target.value?.comment.id === props.comment.id)
+const { own, name, initial, color, avatarUrl } = useCommentDisplayAuthor(() => props.comment)
 
-const { initial, color } = useCommentAuthor(computed(() => props.comment.author))
-const isOwn = computed(() => props.comment.author?.id === userStore.payloadData?.id)
-const authorName = computed(() => {
-  if (isOwn.value) return t('comments.you')
-  return props.comment.author?.name ?? t('comments.deletedUser')
-})
-const createdAt = computed(() =>
-  new Date(props.comment.createdAt).toLocaleString(locale.value, { dateStyle: 'medium', timeStyle: 'short' }),
+const providerLabel = computed(() => (props.comment.external ? INTEGRATION_PROVIDERS[props.comment.external.provider].label : undefined))
+const deletedText = computed(() =>
+  providerLabel.value ? t('comments.external.deleted', { provider: providerLabel.value }) : t('comments.deleted'),
 )
-
-function showMenu() {
-  const anchor = menuButton.value?.$el
-  if (anchor instanceof HTMLElement) menu.show({ comment: props.comment, anchor })
-}
 </script>

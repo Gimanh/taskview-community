@@ -204,6 +204,10 @@ export const TvPermissions: Record<Uppercase<keyof GoalPermissions>, keyof GoalP
      * Can delete comments written by other people
      */
     COMMENT_CAN_MANAGE: 'comment_can_manage',
+    /**
+     * Can post own comments to the linked GitHub, GitLab or Gitea issue
+     */
+    COMMENT_CAN_POST_EXTERNAL: 'comment_can_post_external',
 } as const;
 
 export type GoalPermissions = {
@@ -270,4 +274,5 @@ export type GoalPermissions = {
     comment_can_view?: true;
     comment_can_add?: true;
     comment_can_manage?: true;
+    comment_can_post_external?: true;
 };

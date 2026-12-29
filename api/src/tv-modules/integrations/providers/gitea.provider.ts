@@ -1,6 +1,20 @@
-import axios from 'axios';
+import { providerHttp } from './provider-http';
 import { createHmac, timingSafeEqual } from 'crypto';
-import type { GiteaCreateWebhookArgs, GiteaDeleteWebhookArgs, GiteaFetchIssuesArgs, GiteaUpdateIssueStateArgs, GiteaVerifyWebhookSignatureArgs } from '../types';
+import type {
+    GiteaCreateWebhookArgs,
+    GiteaDeleteWebhookArgs,
+    GiteaFetchIssuesArgs,
+    GiteaRawComment,
+    GiteaRawRepo,
+    GiteaUpdateIssueStateArgs,
+    GiteaVerifyWebhookSignatureArgs,
+    ProviderCreateCommentArgs,
+    ProviderIssueCommentsArgs,
+    ProviderRepoArgs,
+    ProviderRepoCommentArgs,
+    ProviderRepoWebhookArgs,
+    ProviderUpdateCommentArgs,
+} from '../types';
 import { repoApiPath } from '../integrations.utils';
 
 export const GITEA_BASE_URL = (process.env.GITEA_BASE_URL || 'https://gitea.com').replace(/\/+$/, '');
@@ -39,7 +53,7 @@ export function getGiteaOAuthUrl(state: string): string {
 }
 
 export async function exchangeGiteaCode(code: string): Promise<{ accessToken: string; refreshToken: string | null }> {
-    const res = await axios.post<{ access_token: string; refresh_token?: string; token_type: string }>(
+    const res = await providerHttp.post<{ access_token: string; refresh_token?: string; token_type: string }>(
         `${GITEA_BASE_URL}/login/oauth/access_token`,
         {
             client_id: process.env.GITEA_INTEGRATION_CLIENT_ID,
@@ -62,7 +76,7 @@ export async function exchangeGiteaCode(code: string): Promise<{ accessToken: st
 }
 
 export async function refreshGiteaToken(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
-    const res = await axios.post<{ access_token: string; refresh_token: string; token_type: string }>(
+    const res = await providerHttp.post<{ access_token: string; refresh_token: string; token_type: string }>(
         `${GITEA_BASE_URL}/login/oauth/access_token`,
         {
             client_id: process.env.GITEA_INTEGRATION_CLIENT_ID,
@@ -84,7 +98,7 @@ export async function refreshGiteaToken(refreshToken: string): Promise<{ accessT
 }
 
 export async function verifyGiteaToken(accessToken: string): Promise<void> {
-    await axios.get(`${GITEA_API_URL}/user`, {
+    await providerHttp.get(`${GITEA_API_URL}/user`, {
         headers: { Authorization: `Bearer ${accessToken}` },
     });
 }
@@ -95,7 +109,7 @@ export async function fetchGiteaRepos(accessToken: string): Promise<GiteaRepo[]>
     const perPage = 50;
 
     while (true) {
-        const res = await axios.get<GiteaRepo[]>(`${GITEA_API_URL}/user/repos`, {
+        const res = await providerHttp.get<GiteaRepo[]>(`${GITEA_API_URL}/user/repos`, {
             headers: {
                 Authorization: `Bearer ${accessToken}`,
             },
@@ -118,7 +132,7 @@ export async function fetchGiteaIssues(args: GiteaFetchIssuesArgs): Promise<Gite
     const perPage = 50;
 
     while (true) {
-        const res = await axios.get<GiteaIssue[]>(`${GITEA_API_URL}/repos/${repoApiPath(args.repoFullName)}/issues`, {
+        const res = await providerHttp.get<GiteaIssue[]>(`${GITEA_API_URL}/repos/${repoApiPath(args.repoFullName)}/issues`, {
             headers: {
                 Authorization: `Bearer ${args.accessToken}`,
             },
@@ -140,12 +154,12 @@ export async function fetchGiteaIssues(args: GiteaFetchIssuesArgs): Promise<Gite
 }
 
 export async function createGiteaWebhook(args: GiteaCreateWebhookArgs): Promise<{ id: number }> {
-    const res = await axios.post<{ id: number }>(
+    const res = await providerHttp.post<{ id: number }>(
         `${GITEA_API_URL}/repos/${repoApiPath(args.repoFullName)}/hooks`,
         {
             type: 'gitea',
             active: true,
-            events: ['issues'],
+            events: ['issues', 'issue_comment'],
             config: {
                 url: args.webhookUrl,
                 content_type: 'json',
@@ -162,7 +176,7 @@ export async function createGiteaWebhook(args: GiteaCreateWebhookArgs): Promise<
 }
 
 export async function deleteGiteaWebhook(args: GiteaDeleteWebhookArgs): Promise<void> {
-    await axios.delete(`${GITEA_API_URL}/repos/${repoApiPath(args.repoFullName)}/hooks/${encodeURIComponent(args.webhookId)}`, {
+    await providerHttp.delete(`${GITEA_API_URL}/repos/${repoApiPath(args.repoFullName)}/hooks/${encodeURIComponent(args.webhookId)}`, {
         headers: {
             Authorization: `Bearer ${args.accessToken}`,
         },
@@ -179,7 +193,7 @@ export function verifyGiteaWebhookSignature(args: GiteaVerifyWebhookSignatureArg
 }
 
 export async function updateGiteaIssueState(args: GiteaUpdateIssueStateArgs): Promise<void> {
-    await axios.patch(
+    await providerHttp.patch(
         `${GITEA_API_URL}/repos/${repoApiPath(args.repoFullName)}/issues/${Number(args.issueNumber)}`,
         { state: args.state },
         {
@@ -187,5 +201,62 @@ export async function updateGiteaIssueState(args: GiteaUpdateIssueStateArgs): Pr
                 Authorization: `Bearer ${args.accessToken}`,
             },
         },
+    );
+}
+
+
+function giteaHeaders(accessToken: string) {
+    return { Authorization: `Bearer ${accessToken}` };
+}
+
+export async function fetchGiteaIssueComments(args: ProviderIssueCommentsArgs): Promise<GiteaRawComment[]> {
+    const res = await providerHttp.get<GiteaRawComment[]>(
+        `${GITEA_API_URL}/repos/${repoApiPath(args.repoFullName)}/issues/${Number(args.issueNumber)}/comments`,
+        { headers: giteaHeaders(args.accessToken), ...(args.since ? { params: { since: args.since } } : {}) },
+    );
+    return Array.isArray(res.data) ? res.data : [];
+}
+
+export async function fetchGiteaIssueComment(args: ProviderRepoCommentArgs): Promise<GiteaRawComment> {
+    const res = await providerHttp.get<GiteaRawComment>(`${GITEA_API_URL}/repos/${repoApiPath(args.repoFullName)}/issues/comments/${args.commentId}`, {
+        headers: giteaHeaders(args.accessToken),
+    });
+    return res.data;
+}
+
+export async function createGiteaIssueComment(args: ProviderCreateCommentArgs): Promise<GiteaRawComment> {
+    const res = await providerHttp.post<GiteaRawComment>(
+        `${GITEA_API_URL}/repos/${repoApiPath(args.repoFullName)}/issues/${Number(args.issueNumber)}/comments`,
+        { body: args.body },
+        { headers: giteaHeaders(args.accessToken) },
+    );
+    return res.data;
+}
+
+export async function updateGiteaIssueComment(args: ProviderUpdateCommentArgs): Promise<void> {
+    await providerHttp.patch(
+        `${GITEA_API_URL}/repos/${repoApiPath(args.repoFullName)}/issues/comments/${args.commentId}`,
+        { body: args.body },
+        { headers: giteaHeaders(args.accessToken) },
+    );
+}
+
+export async function deleteGiteaIssueComment(args: ProviderRepoCommentArgs): Promise<void> {
+    await providerHttp.delete(`${GITEA_API_URL}/repos/${repoApiPath(args.repoFullName)}/issues/comments/${args.commentId}`, {
+        headers: giteaHeaders(args.accessToken),
+    });
+}
+
+export async function fetchGiteaRepo(args: ProviderRepoArgs): Promise<GiteaRawRepo> {
+    const res = await providerHttp.get<GiteaRawRepo>(`${GITEA_API_URL}/repos/${repoApiPath(args.repoFullName)}`, { headers: giteaHeaders(args.accessToken) });
+    return res.data;
+}
+
+// Only the event list changes; without config the hook keeps its URL and secret
+export async function updateGiteaWebhookEvents(args: ProviderRepoWebhookArgs): Promise<void> {
+    await providerHttp.patch(
+        `${GITEA_API_URL}/repos/${repoApiPath(args.repoFullName)}/hooks/${encodeURIComponent(args.webhookId)}`,
+        { events: ['issues', 'issue_comment'] },
+        { headers: giteaHeaders(args.accessToken) },
     );
 }

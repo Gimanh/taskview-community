@@ -4,24 +4,12 @@
     class="w-full rounded-2xl bg-accented/20 p-3.5 @container"
     data-testid="task-comments"
   >
-    <div class="flex items-center gap-2 mb-3">
-      <h3 class="text-sm text-muted flex-1">
-        {{ t('comments.title') }}
-        <span
-          v-if="total > 0"
-          class="text-dimmed"
-          data-testid="comments-count"
-        >· {{ total }}</span>
-      </h3>
-      <CommentMarkedButton
-        v-for="mark in COMMENT_MARK_ORDER"
-        :key="mark"
-        :task-id="taskId"
-        :mark="mark"
-        @show="showMarked"
-      />
-      <CommentFollowButton :task-id="taskId" />
-    </div>
+    <CommentsHeader
+      :task-id="taskId"
+      :total="total"
+      :external="external"
+      @show="showMarked"
+    />
 
     <CommentsLoadState
       v-if="!thread?.loaded"
@@ -103,7 +91,17 @@
       >
         <CommentComposerContext
           :mode="target"
+          :reply-hint="replyHint"
           @cancel="reset"
+        />
+      </template>
+      <template
+        v-if="external && showExternalSwitch"
+        #options
+      >
+        <CommentComposerExternalSwitch
+          v-model="postExternal"
+          :external="external"
         />
       </template>
     </CommentEditor>
@@ -120,15 +118,15 @@ import { useCommentComposer } from '@/composables/useCommentComposer'
 import { useCommentScroll } from '@/composables/useCommentScroll'
 import { useCommentThread } from '@/composables/useCommentThread'
 import { provideCommentMenu } from '@/composables/useCommentMenu'
-import { COMMENT_MARK_ORDER } from '@/helpers/commentMarks'
+import { useCommentExternal } from '@/composables/useCommentExternal'
 import CommentThread from './parts/CommentThread.vue'
 import CommentThreadMenu from './parts/CommentThreadMenu.vue'
 import CommentsLoadState from './parts/CommentsLoadState.vue'
 import CommentsJumpToLatest from './parts/CommentsJumpToLatest.vue'
 import CommentEditor from './parts/CommentEditor.vue'
-import CommentFollowButton from './parts/CommentFollowButton.vue'
-import CommentMarkedButton from './parts/CommentMarkedButton.vue'
+import CommentsHeader from './parts/CommentsHeader.vue'
 import CommentComposerContext from './parts/CommentComposerContext.vue'
+import CommentComposerExternalSwitch from './parts/CommentComposerExternalSwitch.vue'
 
 const props = defineProps<{
   taskId: number
@@ -145,8 +143,10 @@ provideCommentMenu()
 const { thread, items, hasOlder, hasNewer, total, newestId } = useCommentThread(() => props.taskId)
 const { highlightedId, focus } = useCommentFocus({ taskId: () => props.taskId, thread })
 const composer = useTemplateRef('composer')
-const { target, submitLabel, placeholder, editorKey, replyTo, edit, reset, send } = useCommentComposer({
+const { external } = useCommentExternal(() => props.taskId)
+const { target, postExternal, showExternalSwitch, replyHint, submitLabel, placeholder, editorKey, replyTo, edit, reset, send } = useCommentComposer({
   taskId: () => props.taskId,
+  external: () => external.value,
   focus: () => composer.value?.focus(),
   onPosted: async (comment) => {
     await nextTick()

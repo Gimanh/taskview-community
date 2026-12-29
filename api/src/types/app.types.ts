@@ -46,6 +46,8 @@ export const AppEnvSchema = z.object({
     COMMENTS_MAX_FILES: z.string().optional(),
     // Comments one user may post per minute (default 20, 0 turns the limit off)
     COMMENTS_RATE_LIMIT_PER_MINUTE: z.string().optional(),
+    // Comments and edits one user may send to a linked git issue per hour (default 30, 0 turns the limit off)
+    COMMENTS_EXTERNAL_RATE_LIMIT_PER_HOUR: z.string().optional(),
 
     // Allow imports (Jira Data Center) to reach loopback/private/link-local addresses (default off, see SSRF)
     IMPORT_ALLOW_PRIVATE_URLS: z.string().optional(),

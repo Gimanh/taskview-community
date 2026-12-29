@@ -63,6 +63,8 @@
       </UBadge>
     </div>
 
+    <slot name="options" />
+
     <div class="flex items-center gap-2 px-2 py-1.5 border-t border-default">
       <CommentEditorAttach
         v-if="canAttach"

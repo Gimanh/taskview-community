@@ -116,7 +116,6 @@ import { useClipboard } from '@vueuse/core'
 import type { MessagingConnectLinkResult, MessagingProviderId } from 'taskview-api'
 import { useMessagingStore } from '@/stores/messaging.store'
 import { useTaskView } from '@/composables/useTaskView'
-import { useTaskViewMainUrl } from '@/composables/useTaskViewMainUrl'
 import $api from '@/helpers/axios'
 
 const props = defineProps<{
@@ -156,7 +155,7 @@ function proceed() {
 }
 
 function startSlackOAuth() {
-  const baseUrl = useTaskViewMainUrl()
+  const baseUrl = $api.defaults.baseURL
   const token = $api.defaults.headers.common['Authorization']?.toString().replace('Bearer ', '') || ''
   // returnPath brings the user back to this in-app page after the OAuth callback,
   // instead of dumping them on the app root (which shows the login screen).

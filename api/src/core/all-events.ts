@@ -12,6 +12,7 @@ import { FilesDispatcher } from '../tv-modules/files/FilesDispatcher';
 import { AutomationsDispatcher } from '../tv-modules/automations/AutomationsDispatcher';
 import { ImportDispatcher } from '../tv-modules/import/ImportDispatcher';
 import { CommentsDispatcher } from '../tv-modules/comments/CommentsDispatcher';
+import { IntegrationsDispatcher } from '../tv-modules/integrations/IntegrationsDispatcher';
 
 const dispatchers: Dispatcher[] = [
     new NotificationDispatcher(),
@@ -26,6 +27,7 @@ const dispatchers: Dispatcher[] = [
     new AutomationsDispatcher(),
     new ImportDispatcher(),
     new CommentsDispatcher(),
+    new IntegrationsDispatcher(),
 ];
 
 export function registerAllEventHandlers() {

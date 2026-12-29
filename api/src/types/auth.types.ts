@@ -337,6 +337,7 @@ export const GoalPermissions = {
     COMMENT_CAN_VIEW: 'comment_can_view',
     COMMENT_CAN_ADD: 'comment_can_add',
     COMMENT_CAN_MANAGE: 'comment_can_manage',
+    COMMENT_CAN_POST_EXTERNAL: 'comment_can_post_external',
 } as const;
 
 export type PermissionsEntityType =

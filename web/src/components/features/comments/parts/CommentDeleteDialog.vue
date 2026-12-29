@@ -9,6 +9,13 @@
       <p class="text-muted">
         {{ t('comments.deleteMessage') }}
       </p>
+      <p
+        v-if="warning"
+        class="mt-2 text-warning"
+        data-testid="comment-delete-warning"
+      >
+        {{ warning }}
+      </p>
     </template>
 
     <template #footer>
@@ -34,6 +41,10 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { useTaskView } from '@/composables/useTaskView'
+
+defineProps<{
+  warning?: string | null
+}>()
 
 const emit = defineEmits<{
   confirm: []

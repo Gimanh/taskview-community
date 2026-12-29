@@ -1,6 +1,13 @@
 import { EventEmitter } from 'node:events';
 import { FileEvents, type FileEventPayload } from '../tv-modules/files/types';
-import { CommentEvents, type CommentDecidedPayload, type CommentDeletedPayload, type CommentPinnedPayload, type CommentWrittenPayload } from '../tv-modules/comments/types';
+import {
+    CommentEvents,
+    type CommentDecidedPayload,
+    type CommentDeletedPayload,
+    type CommentExternalChangedPayload,
+    type CommentPinnedPayload,
+    type CommentWrittenPayload,
+} from '../tv-modules/comments/types';
 import type { RecurrenceRulesSchemaTypeForSelect, SprintsSchemaTypeForSelect, TasksSchemaTypeForSelect } from 'taskview-db-schemas';
 import type { TimeEntryWithUser } from '../tv-modules/time-tracking/types';
 import type { InviteEmailLocale } from '../tv-modules/collaboration/collaboration.server.types';
@@ -63,6 +70,9 @@ export interface AppEvents {
     [CommentEvents.Deleted]: CommentDeletedPayload;
     [CommentEvents.Pinned]: CommentPinnedPayload;
     [CommentEvents.Decided]: CommentDecidedPayload;
+    // Comments written by a git provider sync, or a sent comment's delivery state. Realtime only: no user acted,
+    // so notifications, automations and outgoing webhooks do not listen to it.
+    [CommentEvents.ExternalChanged]: CommentExternalChangedPayload;
 }
 
 type EventName = keyof AppEvents;

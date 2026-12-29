@@ -4,11 +4,19 @@
     v-model:open="open"
     :items="menuItems"
     :content="menuContent"
-    :ui="{ content: 'rounded-2xl', item: 'items-center before:rounded-xl', itemLeadingIcon: 'size-4' }"
-  />
+    :ui="{ content: 'rounded-2xl max-w-72', item: 'items-center before:rounded-xl', itemLeadingIcon: 'size-4' }"
+  >
+    <template #readonly-label>
+      <span
+        class="whitespace-normal font-normal text-muted"
+        data-testid="comment-readonly-label"
+      >{{ readOnlyLabel }}</span>
+    </template>
+  </UDropdownMenu>
 
   <CommentDeleteDialog
     v-model:open="deleteOpen"
+    :warning="deleteWarning"
     @confirm="remove"
   />
 </template>
@@ -23,6 +31,7 @@ import { useCommentActions } from '@/composables/useCommentActions'
 import { useCommentMenu } from '@/composables/useCommentMenu'
 import { COMMENT_MARKS, isCommentMarked } from '@/helpers/commentMarks'
 import type { CommentMark } from '@/types/comments.types'
+import { INTEGRATION_PROVIDERS } from '@/components/features/integrations/integrationProviders'
 import CommentDeleteDialog from './CommentDeleteDialog.vue'
 
 const emit = defineEmits<{
@@ -49,6 +58,11 @@ const menuContent = computed(() => ({
   },
 }))
 
+const readOnlyLabel = computed(() => {
+  const external = target.value?.comment.external
+  return external ? t('comments.external.readOnly', { provider: INTEGRATION_PROVIDERS[external.provider].label }) : ''
+})
+
 const menuItems = computed<DropdownMenuItem[]>(() => {
   const comment = target.value?.comment
   if (!comment) return []
@@ -58,6 +72,9 @@ const menuItems = computed<DropdownMenuItem[]>(() => {
     action()
   }
   const items: DropdownMenuItem[] = []
+  if (comment.external) {
+    items.push({ type: 'label', slot: 'readonly', label: readOnlyLabel.value, icon: INTEGRATION_PROVIDERS[comment.external.provider].icon })
+  }
   if (can.edit) items.push({ label: t('common.edit'), icon: 'i-lucide-pencil', onSelect: pick(() => emit('edit', comment)) })
   const markItem = (mark: CommentMark): DropdownMenuItem => {
     const view = COMMENT_MARKS[mark]
@@ -83,6 +100,15 @@ const menuItems = computed<DropdownMenuItem[]>(() => {
     })
   }
   return items
+})
+
+const deleteWarning = computed(() => {
+  const outbound = deleting.value?.outbound
+  if (!outbound) return null
+  const provider = INTEGRATION_PROVIDERS[outbound.provider].label
+  if (outbound.deleteFollows) return t('comments.outbound.deleteWarning', { provider })
+  const copyStays = !!outbound.url && (outbound.status === 'posted' || outbound.status === 'failed')
+  return copyStays ? t('comments.outbound.deleteCopyStays', { provider }) : null
 })
 
 async function remove() {

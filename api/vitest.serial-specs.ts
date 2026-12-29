@@ -5,4 +5,6 @@
 export const SERIAL_SPECS = [
     'src/tv-modules/tasks/__tests__/TaskBulk*.integration.spec.ts',
     'src/core/rate-limit/__tests__/*.integration.spec.ts',
+    // drives the real comment job queues, which every other spec process would also consume
+    'src/tv-modules/integrations/__tests__/IntegrationsCommentQueue.integration.spec.ts',
 ];

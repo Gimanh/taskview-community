@@ -136,6 +136,7 @@ import AddIntegrationModal from './parts/AddIntegrationModal.vue'
 import RepoSelectModal from './parts/RepoSelectModal.vue'
 import IntegrationSwitchToAppModal from './parts/IntegrationSwitchToAppModal.vue'
 import { useIntegrationOAuthReturn } from '@/composables/useIntegrationOAuth'
+import { useIntegrationCommentSyncPolling } from '@/composables/useIntegrationCommentSyncPolling'
 import { INTEGRATION_PROVIDERS, integrationLabel } from '@/components/features/integrations/integrationProviders'
 import type { IntegrationItem as IntegrationItemType, RepoItem } from 'taskview-api'
 
@@ -154,6 +155,8 @@ const isSwitchOpen = ref(false)
 const switchingIntegration = ref<IntegrationItemType | null>(null)
 
 const hasGoalSelected = computed(() => projectId.value > 0)
+
+useIntegrationCommentSyncPolling(() => projectId.value)
 
 const projectName = computed(() => {
   const goal = goalsStore.goalMap.get(projectId.value)

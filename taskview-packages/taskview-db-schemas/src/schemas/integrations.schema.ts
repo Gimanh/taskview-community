@@ -1,6 +1,20 @@
-import { boolean, integer, pgSchema, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgSchema, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
 import { GoalsSchema } from "./goals.schema";
 import { TasksSchema } from "./tasks.schema";
+
+export type IntegrationCommentEventsDb = 'subscribed' | 'missing' | 'failed';
+export type IntegrationRepoVisibilityDb = 'public' | 'internal' | 'private';
+export type IntegrationCommentSyncStateDb = 'running' | 'done' | 'partial' | 'failed';
+export type IntegrationCommentSyncReasonDb = 'rate_limited' | 'no_access' | 'provider_error' | 'too_many_comments' | 'budget_exceeded' | 'interrupted';
+export type IntegrationCommentSyncResultDb = {
+    issuesDone: number;
+    issuesTotal: number;
+    imported: number;
+    updated: number;
+    deleted: number;
+    skippedIssues: number;
+    reason: IntegrationCommentSyncReasonDb | null;
+};
 
 export const IntegrationsSchema = pgSchema('tasks').table('integrations', {
     id: integer().primaryKey().generatedAlwaysAsIdentity(),
@@ -16,6 +30,17 @@ export const IntegrationsSchema = pgSchema('tasks').table('integrations', {
     webhookSecretEncrypted: varchar('webhook_secret_encrypted'),
     isActive: boolean('is_active').notNull().default(true),
     lastSyncedAt: timestamp('last_synced_at'),
+    commentEvents: varchar('comment_events', { length: 20 }).$type<IntegrationCommentEventsDb>(),
+    commentsOutboundEnabled: boolean('comments_outbound_enabled').notNull().default(false),
+    commentsOutboundDefaultOn: boolean('comments_outbound_default_on').notNull().default(false),
+    repoVisibility: varchar('repo_visibility', { length: 10 }).$type<IntegrationRepoVisibilityDb>(),
+    syncLockedUntil: timestamp('sync_locked_until'),
+    commentsSyncState: varchar('comments_sync_state', { length: 10 }).$type<IntegrationCommentSyncStateDb>(),
+    commentsSyncStartedAt: timestamp('comments_sync_started_at'),
+    commentsSyncHeartbeatAt: timestamp('comments_sync_heartbeat_at'),
+    commentsSyncFinishedAt: timestamp('comments_sync_finished_at'),
+    commentsSyncCursor: integer('comments_sync_cursor'),
+    commentsSyncResult: jsonb('comments_sync_result').$type<IntegrationCommentSyncResultDb>(),
     createdAt: timestamp('created_at').defaultNow(),
     updatedAt: timestamp('updated_at').defaultNow(),
 });
@@ -27,8 +52,12 @@ export const IntegrationTaskMapSchema = pgSchema('tasks').table('integration_tas
     issueNumber: integer('issue_number').notNull(),
     issueState: varchar('issue_state', { length: 20 }).notNull().default('open'),
     syncedAt: timestamp('synced_at').defaultNow(),
+    commentsSyncedAt: timestamp('comments_synced_at'),
+    commentsManualSyncedAt: timestamp('comments_manual_synced_at'),
+    commentsSyncLeaseUntil: timestamp('comments_sync_lease_until'),
 }, (table) => [
     uniqueIndex('integration_issue_unique').on(table.integrationId, table.issueNumber),
+    index('integration_task_map_task_idx').on(table.taskId),
 ]);
 
 export type IntegrationsSchemaTypeForSelect = typeof IntegrationsSchema.$inferSelect;
