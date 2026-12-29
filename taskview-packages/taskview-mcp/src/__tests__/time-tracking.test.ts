@@ -216,6 +216,49 @@ describe('time-tracking tools', () => {
       expect(captured.offset).toBe(50)
     })
 
+    it('lists the entries of an organization when only organizationId is given', async () => {
+      const { server, tools } = mockServer()
+      let captured: Record<string, unknown> = {}
+      const fetchEntries = (params: Record<string, unknown>) => {
+        captured = params
+        return Promise.resolve({ response: [], rid: `rid-${ts()}` })
+      }
+      registerTimeTrackingTools(server, mockApi({ timeTracking: { fetchEntries } }))
+
+      await findTool(tools, 'list_time_entries').cb({ organizationId: 7, userId: 3 })
+      expect(captured.organizationId).toBe(7)
+      expect(captured.userId).toBe(3)
+    })
+
+    it('refuses a call without goalId, taskId or organizationId instead of returning an empty list', async () => {
+      const { server, tools } = mockServer()
+      let called = false
+      const fetchEntries = () => {
+        called = true
+        return Promise.resolve({ response: [], rid: `rid-${ts()}` })
+      }
+      registerTimeTrackingTools(server, mockApi({ timeTracking: { fetchEntries } }))
+
+      const res = await findTool(tools, 'list_time_entries').cb({ from: '2026-12-01', to: '2026-12-31' })
+      expect(res.isError).toBe(true)
+      expect(res.content[0].text).toContain('organizationId')
+      expect(called).toBe(false)
+    })
+
+    it('extends a date-only "to" to the end of that day', async () => {
+      const { server, tools } = mockServer()
+      let captured: Record<string, unknown> = {}
+      const fetchEntries = (params: Record<string, unknown>) => {
+        captured = params
+        return Promise.resolve({ response: [], rid: `rid-${ts()}` })
+      }
+      registerTimeTrackingTools(server, mockApi({ timeTracking: { fetchEntries } }))
+
+      await findTool(tools, 'list_time_entries').cb({ goalId: 5, from: '2026-12-01', to: '2026-12-31' })
+      expect(captured.from).toBe('2026-12-01')
+      expect(captured.to).toBe('2026-12-31T23:59:59.999Z')
+    })
+
     it('errors when api throws', async () => {
       const { server, tools } = mockServer()
       registerTimeTrackingTools(server, mockApi({ timeTracking: { fetchEntries: apiThrow(`Forbidden ${ts()}`) } }))
@@ -395,6 +438,35 @@ describe('time-tracking tools', () => {
       expect(captured.billable).toBe(true)
     })
 
+    it('covers the whole last day when "to" is a date without time, and accepts a one-day range', async () => {
+      const { server, tools } = mockServer()
+      const calls: Record<string, unknown>[] = []
+      const reportSummary = (params: Record<string, unknown>) => {
+        calls.push(params)
+        return Promise.resolve({ response: { totalSeconds: 0, totalBillableSeconds: 0, entriesCount: 0 }, rid: `rid-${ts()}` })
+      }
+      registerTimeTrackingTools(server, mockApi({ timeTracking: { reportSummary } }))
+
+      await findTool(tools, 'get_time_report').cb({ scope: 'summary', organizationId: 1, from: '2026-12-01', to: '2026-12-31' })
+      await findTool(tools, 'get_time_report').cb({ scope: 'summary', organizationId: 1, from: '2026-12-31', to: '2026-12-31' })
+      expect(calls[0].to).toBe('2026-12-31T23:59:59.999Z')
+      expect(calls[1].from).toBe('2026-12-31')
+      expect(calls[1].to).toBe('2026-12-31T23:59:59.999Z')
+    })
+
+    it('leaves a "to" with a time as sent', async () => {
+      const { server, tools } = mockServer()
+      let captured: Record<string, unknown> = {}
+      const reportSummary = (params: Record<string, unknown>) => {
+        captured = params
+        return Promise.resolve({ response: { totalSeconds: 0, totalBillableSeconds: 0, entriesCount: 0 }, rid: `rid-${ts()}` })
+      }
+      registerTimeTrackingTools(server, mockApi({ timeTracking: { reportSummary } }))
+
+      await findTool(tools, 'get_time_report').cb({ scope: 'summary', organizationId: 1, from: '2026-12-01', to: '2026-12-31T12:00:00Z' })
+      expect(captured.to).toBe('2026-12-31T12:00:00Z')
+    })
+
     it('errors when api throws', async () => {
       const { server, tools } = mockServer()
       registerTimeTrackingTools(server, mockApi({ timeTracking: { reportSummary: apiThrow(`No access ${ts()}`) } }))
@@ -441,6 +513,19 @@ describe('time-tracking tools', () => {
       expect(captured.organizationId).toBe(1)
       expect(captured.goalIds).toEqual([5, 6])
       expect(captured.billable).toBe(false)
+    })
+
+    it('extends a date-only "to" to the end of that day', async () => {
+      const { server, tools } = mockServer()
+      let captured: Record<string, unknown> = {}
+      const reportContributors = (params: Record<string, unknown>) => {
+        captured = params
+        return Promise.resolve({ response: [], rid: `rid-${ts()}` })
+      }
+      registerTimeTrackingTools(server, mockApi({ timeTracking: { reportContributors } }))
+
+      await findTool(tools, 'get_time_contributors').cb({ organizationId: 1, from: '2026-12-01', to: '2026-12-31' })
+      expect(captured.to).toBe('2026-12-31T23:59:59.999Z')
     })
 
     it('errors when api throws', async () => {

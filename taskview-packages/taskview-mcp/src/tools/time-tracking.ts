@@ -1,7 +1,9 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { TvApi } from 'taskview-api'
 import { z } from 'zod'
-import { ok, err, toolAnnotations } from './helpers.js'
+import { ok, err, inclusiveRangeEnd, toolAnnotations } from './helpers.js'
+
+const RANGE_END_DESCRIPTION = 'ISO 8601 end of range (inclusive); a date without time (YYYY-MM-DD) covers that whole day in UTC'
 
 export function registerTimeTrackingTools(server: McpServer, api: TvApi) {
   server.registerTool(
@@ -92,20 +94,28 @@ export function registerTimeTrackingTools(server: McpServer, api: TvApi) {
     {
       title: 'List time entries',
       annotations: toolAnnotations.readOnly,
-      description: 'List time entries with optional filters (goalId, taskId, userId, date range).',
+      description:
+        'List time entries. Scope with goalId (one project), taskId (one task) or organizationId (every project of the organization you can see); one of them is required. Optional filters: userId, date range.',
       inputSchema: {
+        organizationId: z.coerce.number().optional().describe('Organization ID: entries of all its projects you can see'),
         goalId: z.coerce.number().optional().describe('Filter by project'),
         taskId: z.coerce.number().optional().describe('Filter by task'),
         userId: z.coerce.number().optional().describe('Filter by user (requires manage_all permission)'),
         from: z.string().optional().describe('ISO 8601 start of range'),
-        to: z.string().optional().describe('ISO 8601 end of range'),
+        to: z.string().optional().describe(RANGE_END_DESCRIPTION),
         limit: z.coerce.number().optional().describe('Max entries (default 50, max 500)'),
         offset: z.coerce.number().optional().describe('Pagination offset'),
       },
     },
     async (params) => {
+      if (params.goalId === undefined && params.taskId === undefined && params.organizationId === undefined) {
+        return err(new Error('Pass goalId, taskId or organizationId: time entries are listed per project, task or organization'))
+      }
       try {
-        const entries = await api.timeTracking.fetchEntries(params)
+        const entries = await api.timeTracking.fetchEntries({
+          ...params,
+          to: params.to === undefined ? undefined : inclusiveRangeEnd(params.to),
+        })
         return ok(entries)
       } catch (e) { return err(e) }
     },
@@ -166,7 +176,7 @@ export function registerTimeTrackingTools(server: McpServer, api: TvApi) {
         scope: z.enum(['by-day', 'by-user', 'by-task', 'summary']).describe('Aggregation scope'),
         organizationId: z.coerce.number().describe('Organization ID'),
         from: z.string().describe('ISO 8601 start date (inclusive)'),
-        to: z.string().describe('ISO 8601 end date (inclusive)'),
+        to: z.string().describe(RANGE_END_DESCRIPTION),
         goalIds: z.array(z.coerce.number()).optional().describe('Limit to specific projects; if omitted — all projects user has VIEW access to'),
         userId: z.coerce.number().optional().describe('Limit to a specific user; if omitted — all visible members'),
         billable: z.boolean().optional().describe('Filter by billable flag'),
@@ -179,7 +189,7 @@ export function registerTimeTrackingTools(server: McpServer, api: TvApi) {
           goalIds: params.goalIds,
           userId: params.userId,
           from: params.from,
-          to: params.to,
+          to: inclusiveRangeEnd(params.to),
           billable: params.billable,
         }
         let result: unknown
@@ -204,7 +214,7 @@ export function registerTimeTrackingTools(server: McpServer, api: TvApi) {
       inputSchema: {
         organizationId: z.coerce.number().describe('Organization ID'),
         from: z.string().describe('ISO 8601 start date (inclusive)'),
-        to: z.string().describe('ISO 8601 end date (inclusive)'),
+        to: z.string().describe(RANGE_END_DESCRIPTION),
         goalIds: z.array(z.coerce.number()).optional().describe('Limit to specific projects'),
         billable: z.boolean().optional().describe('Filter by billable flag'),
       },
@@ -215,7 +225,7 @@ export function registerTimeTrackingTools(server: McpServer, api: TvApi) {
           organizationId: params.organizationId,
           goalIds: params.goalIds,
           from: params.from,
-          to: params.to,
+          to: inclusiveRangeEnd(params.to),
           billable: params.billable,
         })
         return ok(result)

@@ -36,7 +36,10 @@ export function registerTasksTools({ server, api, taskUrls }: RegisterTasksTools
         goalId: z.coerce.number().describe('Project (goal) ID'),
         componentId: z.coerce.number().optional().describe('List (component) ID to filter by'),
         page: z.coerce.number().optional().default(0).describe('Page number (0-based, default: 0)'),
-        showCompleted: z.boolean().optional().default(false).describe('Include completed tasks'),
+        status: z.enum(['open', 'completed', 'all']).optional()
+          .describe('Which tasks: "open" (default), "completed" (only completed) or "all" (open and completed)'),
+        showCompleted: z.boolean().optional()
+          .describe('Deprecated, use status. true returns only completed tasks, like status "completed"'),
         searchText: z.string().optional()
           .describe('Search text to filter tasks. A task is also returned when a subtask matches; see matchedSubtaskIds'),
         sortBy: z.enum(['date', 'priority']).optional().default('date')
@@ -45,13 +48,15 @@ export function registerTasksTools({ server, api, taskUrls }: RegisterTasksTools
           .describe('Sort descending: newest first for date, highest priority first for priority'),
       },
     },
-    async ({ goalId, componentId, page, showCompleted, searchText, sortBy, descending }) => {
+    async ({ goalId, componentId, page, status, showCompleted, searchText, sortBy, descending }) => {
+      const resolved = status ?? (showCompleted ? 'completed' : 'open')
       try {
         const tasks = await api.tasks.fetch({
           goalId,
           componentId: componentId ?? ALL_TASKS_LIST_ID,
           page: page ?? 0,
-          showCompleted: showCompleted ? 1 : 0,
+          showCompleted: resolved === 'completed' ? 1 : 0,
+          ...(resolved === 'all' ? { ignoreCompleted: true } : {}),
           firstNew: descending ? 1 : 0,
           sortBy: sortBy ?? 'date',
           searchText,

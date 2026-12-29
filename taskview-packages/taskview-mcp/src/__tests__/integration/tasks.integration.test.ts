@@ -282,4 +282,22 @@ describe('tasks integration', () => {
     await call(tools, 'delete_task', { taskId: outOfList.id }).catch(() => {})
     await call(tools, 'delete_list', { id: list.id }).catch(() => {})
   })
+
+  it('list_tasks status picks open, completed or all tasks', async () => {
+    const unique = `Status ${ts()}`
+    const open = parse(await call(tools, 'create_task', { goalId, description: `${unique} open` }))
+    const done = parse(await call(tools, 'create_task', { goalId, description: `${unique} done` }))
+    await call(tools, 'update_task', { id: done.id, complete: true })
+
+    const ids = async (args: Record<string, unknown>) =>
+      (parse(await call(tools, 'list_tasks', { goalId, searchText: unique, ...args })) as Array<{ id: number }>).map((t) => t.id).sort()
+
+    expect(await ids({})).toEqual([open.id])
+    expect(await ids({ status: 'completed' })).toEqual([done.id])
+    expect(await ids({ status: 'all' })).toEqual([open.id, done.id].sort())
+    expect(await ids({ showCompleted: true })).toEqual([done.id])
+
+    await call(tools, 'delete_task', { taskId: open.id }).catch(() => {})
+    await call(tools, 'delete_task', { taskId: done.id }).catch(() => {})
+  })
 })
