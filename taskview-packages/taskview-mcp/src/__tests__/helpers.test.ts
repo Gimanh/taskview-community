@@ -74,6 +74,18 @@ describe('helpers', () => {
     expect(err(failed).content[0].text).toBe('Error: Request failed with status code 500')
   })
 
+  it('err adds the code and message of a JSON error answer', () => {
+    const refused = new AxiosError('Request failed with status code 409', 'ERR_BAD_REQUEST', undefined, undefined, {
+      status: 409,
+      statusText: 'Conflict',
+      headers: {},
+      config: { headers: new AxiosHeaders() },
+      data: { code: 'already_working', message: 'you are already clocked in' },
+    })
+
+    expect(err(refused).content[0].text).toBe('Error: Request failed with status code 409: already_working - you are already clocked in')
+  })
+
   it('err wraps unknown types', () => {
     const result = err(123)
 

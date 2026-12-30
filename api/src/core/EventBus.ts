@@ -10,6 +10,7 @@ import {
 } from '../tv-modules/comments/types';
 import type { RecurrenceRulesSchemaTypeForSelect, SprintsSchemaTypeForSelect, TasksSchemaTypeForSelect } from 'taskview-db-schemas';
 import type { TimeEntryWithUser } from '../tv-modules/time-tracking/types';
+import type { WorkTimeChangedEvent } from '../tv-modules/work-time/types';
 import type { InviteEmailLocale } from '../tv-modules/collaboration/collaboration.server.types';
 import { $logger } from '../modules/logget';
 
@@ -29,6 +30,7 @@ export interface AppEvents {
     'time-entry.created': { entry: TimeEntryWithUser; initiatorId: number };
     'time-entry.updated': { entry: TimeEntryWithUser; changes: Record<string, unknown>; initiatorId: number };
     'time-entry.deleted': { entryId: number; taskId: number; goalId: number; userId: number; initiatorId: number };
+    'work-time.changed': WorkTimeChangedEvent;
     'sprint.created': { sprint: SprintsSchemaTypeForSelect; initiatorId: number };
     'sprint.updated': { sprint: SprintsSchemaTypeForSelect; changes: Record<string, unknown>; initiatorId: number };
     'sprint.activated': { sprintId: number; goalId: number; initiatorId: number | null };

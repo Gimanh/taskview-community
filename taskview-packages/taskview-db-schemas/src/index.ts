@@ -48,3 +48,4 @@ export * from './schemas/user-onboarding.schema';
 export * from './schemas/login-attempts.schema';
 export * from './schemas/comments.schema';
 export * from './schemas/calendar-feeds.schema';
+export * from './schemas/work-time.schema';

@@ -15,6 +15,7 @@
       >
         {{ t('main') }}
       </TvGoalLikeItem>
+      <WorkTimeClock />
       <ActiveTimerIndicator />
       <NotificationBell />
     </div>
@@ -45,6 +46,7 @@ import SidebarDefaultProjectLink from '@/components/sidebars/SidebarDefaultProje
 import SidebarWorkspaceLinks from '@/components/sidebars/SidebarWorkspaceLinks.vue'
 import NotificationBell from '@/components/NotificationBell.vue'
 import ActiveTimerIndicator from '@/components/ActiveTimerIndicator.vue'
+import WorkTimeClock from '@/components/features/work-time/WorkTimeClock.vue'
 import UserMenu from '@/components/UserMenu.vue'
 
 const { t } = useI18n()

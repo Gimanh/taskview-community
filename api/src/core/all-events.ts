@@ -13,6 +13,7 @@ import { AutomationsDispatcher } from '../tv-modules/automations/AutomationsDisp
 import { ImportDispatcher } from '../tv-modules/import/ImportDispatcher';
 import { CommentsDispatcher } from '../tv-modules/comments/CommentsDispatcher';
 import { IntegrationsDispatcher } from '../tv-modules/integrations/IntegrationsDispatcher';
+import { WorkTimeDispatcher } from '../tv-modules/work-time/WorkTimeDispatcher';
 
 const dispatchers: Dispatcher[] = [
     new NotificationDispatcher(),
@@ -28,6 +29,7 @@ const dispatchers: Dispatcher[] = [
     new ImportDispatcher(),
     new CommentsDispatcher(),
     new IntegrationsDispatcher(),
+    new WorkTimeDispatcher(),
 ];
 
 export function registerAllEventHandlers() {

@@ -12,6 +12,7 @@ import { registerOrganizationsTools } from '../tools/organizations.js'
 import { registerTimeTrackingTools } from '../tools/time-tracking.js'
 import { registerFilesTools } from '../tools/files.js'
 import { registerCommentsTools } from '../tools/comments.js'
+import { registerWorkTimeTools } from '../tools/work-time.js'
 import { mockServer, mockApi, findTool } from './setup.js'
 
 const REQUIRED_HINTS = ['readOnlyHint', 'destructiveHint', 'openWorldHint'] as const
@@ -32,6 +33,7 @@ function registerEverything() {
   registerTimeTrackingTools(server, api)
   registerFilesTools(server, api)
   registerCommentsTools(server, api)
+  registerWorkTimeTools({ server, api })
   return tools
 }
 

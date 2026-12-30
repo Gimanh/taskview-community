@@ -54,3 +54,9 @@ export const CALENDAR_FEED_PEER_USER = {
   login: 'calendar_feed_peer',
   password: 'user1!#Q',
 }
+
+// Records working time in work-time.spec.ts, in its personal workspace (slug e2e-work-time)
+export const WORK_TIME_USER = {
+  login: 'work_time',
+  password: 'user1!#Q',
+}

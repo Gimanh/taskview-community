@@ -16,6 +16,7 @@
         >
           {{ t('main') }}
         </TvGoalLikeItem>
+        <WorkTimeClock />
         <ActiveTimerIndicator />
         <NotificationBell />
       </div>
@@ -59,6 +60,7 @@ import ProjectAddInput from '@/components/features/projects/parts/ProjectAddInpu
 import UserMenu from '@/components/UserMenu.vue'
 import TvGoalLikeItem from '@/components/features/base/TvGoalLikeItem.vue'
 import ActiveTimerIndicator from '@/components/ActiveTimerIndicator.vue'
+import WorkTimeClock from '@/components/features/work-time/WorkTimeClock.vue'
 import NotificationBell from '@/components/NotificationBell.vue'
 import SidebarInboxLink from '@/components/sidebars/SidebarInboxLink.vue'
 import SidebarDefaultProjectLink from '@/components/sidebars/SidebarDefaultProjectLink.vue'
