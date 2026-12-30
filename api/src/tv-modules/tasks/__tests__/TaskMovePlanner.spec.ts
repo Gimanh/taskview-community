@@ -5,7 +5,7 @@ import { GoalPermissions, type GoalPermissionType } from '../../../types/auth.ty
 import { TaskMovePlanner } from '../TaskMovePlanner';
 import type { TaskMoveRepository } from '../TaskMoveRepository';
 import type { TaskNoteFilesPlanner } from '../TaskNoteFilesPlanner';
-import type { TaskMoveContext, TaskMoveRemovals, TaskMoveTimeEntryCountArgs } from '../task-move.types';
+import type { TaskMoveContext, TaskMoveRemovals, TaskMoveTimeEntryCountArgs, TaskNoteFilesPlanArgs } from '../task-move.types';
 
 const USER_ID = 7;
 const SOURCE = 10;
@@ -23,9 +23,20 @@ type FakeSetup = {
     timeEntries?: Record<number, number>;
     // comments on the task and its subtasks
     comments?: number;
+    // stored values of the task and its subtasks, by id
+    tasks?: Record<number, Partial<TasksSchemaTypeForSelect>>;
+    // what the note files planner was asked
+    noteFilesCalls?: TaskNoteFilesPlanArgs[];
 };
 
-const ALL_SOURCE = [GoalPermissions.COMPONENT_CAN_WATCH_CONTENT, GoalPermissions.TASKS_CAN_DELETE];
+const SEE_ALL = [
+    GoalPermissions.COMPONENT_CAN_WATCH_CONTENT,
+    GoalPermissions.TASK_CAN_WATCH_NOTE,
+    GoalPermissions.TASKS_CAN_WATCH_PRIORITY,
+    GoalPermissions.TASKS_CAN_WATCH_SUBTASKS,
+];
+const ALL_SOURCE = [...SEE_ALL, GoalPermissions.TASKS_CAN_DELETE];
+const without = (permission: GoalPermissionType) => ALL_SOURCE.filter((p) => p !== permission);
 const ALL_TARGET = [
     GoalPermissions.COMPONENT_CAN_ADD_TASKS,
     GoalPermissions.TASKS_CAN_ADD_SUBTASKS,
@@ -46,6 +57,8 @@ function planner(setup: FakeSetup = {}) {
         fetchContext: async () => (setup.context === undefined ? context() : setup.context),
         fetchSubtaskIds: async () => SUBTASKS,
         countComments: async () => setup.comments ?? 0,
+        fetchTasks: async (ids: number[]) =>
+            ids.map((id) => ({ id, goalId: SOURCE, note: null, priorityId: null, ...(setup.tasks?.[id] ?? {}) }) as TasksSchemaTypeForSelect),
         countRemovals: async () => REMOVALS,
         countTimeEntries: async (args: TaskMoveTimeEntryCountArgs) =>
             Object.entries(entries)
@@ -53,7 +66,12 @@ function planner(setup: FakeSetup = {}) {
                 .reduce((sum, [, n]) => sum + n, 0),
     } as unknown as TaskMoveRepository;
     const checkers: Record<number, GoalPermissionType[]> = { [SOURCE]: setup.source ?? ALL_SOURCE, [TARGET]: setup.target ?? ALL_TARGET };
-    const noteFiles = { plan: async () => ({ moveIds: [], copyIds: [], leftIds: [] }) } as unknown as TaskNoteFilesPlanner;
+    const noteFiles = {
+        plan: async (args: TaskNoteFilesPlanArgs) => {
+            setup.noteFilesCalls?.push(args);
+            return { moveIds: [], copyIds: [], leftIds: [] };
+        },
+    } as unknown as TaskNoteFilesPlanner;
     return new TaskMovePlanner({
         repository,
         noteFiles,
@@ -83,7 +101,47 @@ describe('TaskMovePlanner', () => {
                 leftBehind: { subtasks: 0, timeEntries: 0 },
                 movedTimeEntries: 7,
                 noteFiles: { moveIds: [], copyIds: [], leftIds: [] },
+                hiddenFields: [],
             },
+        });
+    });
+
+    describe('fields and subtasks the user may not see in the source project (cve-17/18)', () => {
+        it('copies a task with a note the user may not read and leaves the note out of the copy', async () => {
+            const noteFilesCalls: TaskNoteFilesPlanArgs[] = [];
+            const decision = await planner({
+                source: without(GoalPermissions.TASK_CAN_WATCH_NOTE),
+                tasks: { [ROOT]: { note: '<p>secret</p>' } },
+                noteFilesCalls,
+            }).plan(move);
+            expect(decision.ok && decision.plan.mode).toBe('copy');
+            expect(decision.ok && decision.plan.hiddenFields).toEqual(['note']);
+            expect(noteFilesCalls[0].noteVisible).toBe(false);
+        });
+
+        it('copies a task whose subtask carries a priority the user may not see', async () => {
+            const decision = await planner({
+                source: without(GoalPermissions.TASKS_CAN_WATCH_PRIORITY),
+                tasks: { [SUBTASKS[1]]: { priorityId: 3 } },
+            }).plan(move);
+            expect(decision.ok && decision.plan.mode).toBe('copy');
+            expect(decision.ok && decision.plan.hiddenFields).toEqual(['priorityId']);
+        });
+
+        it('still moves when the hidden fields are empty', async () => {
+            const noteFilesCalls: TaskNoteFilesPlanArgs[] = [];
+            const decision = await planner({ source: without(GoalPermissions.TASK_CAN_WATCH_NOTE), noteFilesCalls }).plan(move);
+            expect(decision.ok && decision.plan.mode).toBe('move');
+            expect(noteFilesCalls[0].noteVisible).toBe(false);
+        });
+
+        it('copies only the task itself when the user may not see its subtasks, and does not reveal them', async () => {
+            const p = planner({ source: without(GoalPermissions.TASKS_CAN_WATCH_SUBTASKS) });
+            const decision = await p.plan(move);
+            expect(decision.ok && decision.plan.mode).toBe('copy');
+            expect(decision.ok && decision.plan.taskIds).toEqual([ROOT]);
+            expect(decision.ok && decision.plan.hiddenFields).toEqual(['parentId']);
+            expect(p.toPreview(decision).leftBehind).toEqual({ subtasks: 0, timeEntries: 0 });
         });
     });
 

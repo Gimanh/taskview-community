@@ -123,6 +123,11 @@ export const ConfirmEmailReqDataSchema = z.object({
 
 export type ConfirmEmailReqData = z.infer<typeof ConfirmEmailReqDataSchema>;
 
+export type ConfirmPasswordlessSignInArgs = {
+    userId: number;
+    passwordHash: string;
+};
+
 export const RemindPasswordSchema = z.object({
     email: z.string(),
 });

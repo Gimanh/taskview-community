@@ -1,9 +1,11 @@
 import { GoalPermissions } from '../../types/auth.types';
 import type { GoalPermissionsChecker } from '../../core/GoalPermissionsChecker';
+import { unwatchableTaskFields } from './task-field-visibility';
 import type { TaskMoveRepository } from './TaskMoveRepository';
 import type { TaskNoteFilesPlanner } from './TaskNoteFilesPlanner';
 import type {
     TaskArgMove,
+    TaskMoveHiddenValueArgs,
     TaskMoveDecision,
     TaskMovePlannerArgs,
     TaskMovePreviewDto,
@@ -41,15 +43,22 @@ export class TaskMovePlanner {
         if (!destination.hasPermissions(GoalPermissions.COMPONENT_CAN_ADD_TASKS)) return { ok: false, reason: 'no_target_permission' };
 
         const subtaskIds = await this.repository.fetchSubtaskIds(task.id);
-        // Without the right to delete tasks in the source project the original stays and a copy is created.
-        // The same goes for a discussion the user may not read: a move would take it along, a copy leaves it where it is
-        const hiddenComments =
-            !source.hasPermissions(GoalPermissions.COMMENT_CAN_VIEW) && (await this.repository.countComments([task.id, ...subtaskIds])) > 0;
-        const mode = source.hasPermissions(GoalPermissions.TASKS_CAN_DELETE) && !hiddenComments ? 'move' : 'copy';
-
-        const withSubtasks = destination.hasPermissions(GoalPermissions.TASKS_CAN_ADD_SUBTASKS);
+        const seesSubtasks = source.hasPermissions(GoalPermissions.TASKS_CAN_WATCH_SUBTASKS);
+        const withSubtasks = seesSubtasks && destination.hasPermissions(GoalPermissions.TASKS_CAN_ADD_SUBTASKS);
         const taskIds = [task.id, ...(withSubtasks ? subtaskIds : [])];
         const leftBehindSubtaskIds = withSubtasks ? [] : subtaskIds;
+        const hiddenFields = unwatchableTaskFields(source);
+
+        // Without the right to delete tasks in the source project the original stays and a copy is created.
+        // The same goes for anything of the task the user may not see there - a discussion, fields, subtasks:
+        // a move would take it along, a copy leaves it where it is
+        const hiddenComments =
+            !source.hasPermissions(GoalPermissions.COMMENT_CAN_VIEW) && (await this.repository.countComments([task.id, ...subtaskIds])) > 0;
+        const hiddenContent =
+            hiddenComments ||
+            (!seesSubtasks && subtaskIds.length > 0) ||
+            this.hasValueIn({ tasks: await this.repository.fetchTasks(taskIds), fields: hiddenFields });
+        const mode = source.hasPermissions(GoalPermissions.TASKS_CAN_DELETE) && !hiddenContent ? 'move' : 'copy';
 
         // Logged time is never duplicated: a copy starts without it, a move takes the entries the user may log there
         const timeEntryUserIds = mode === 'move' ? this.timeEntryUsers(destination) : [];
@@ -57,7 +66,15 @@ export class TaskMovePlanner {
         const movedTimeEntries = mode === 'move' ? await this.repository.countTimeEntries(counted) : 0;
         const allTimeEntries = mode === 'move' ? await this.repository.countTimeEntries({ taskIds, userIds: null }) : 0;
 
-        const noteFiles = await this.noteFiles.plan({ mode, taskIds, sourceGoalId: task.goalId, targetGoalId: target.id, source, destination });
+        const noteFiles = await this.noteFiles.plan({
+            mode,
+            taskIds,
+            sourceGoalId: task.goalId,
+            targetGoalId: target.id,
+            source,
+            destination,
+            noteVisible: !hiddenFields.includes('note'),
+        });
 
         return {
             ok: true,
@@ -72,9 +89,11 @@ export class TaskMovePlanner {
                 timeEntryUserIds,
                 // A copied file is replaced by its copy on the task, so its link is not reported as lost either
                 removals: await this.repository.countRemovals({ taskIds, keptFileIds: [...noteFiles.moveIds, ...noteFiles.copyIds] }),
-                leftBehind: { subtasks: leftBehindSubtaskIds.length, timeEntries: allTimeEntries - movedTimeEntries },
+                // Subtasks the user may not see are not counted, so the preview does not reveal them
+                leftBehind: { subtasks: seesSubtasks ? leftBehindSubtaskIds.length : 0, timeEntries: allTimeEntries - movedTimeEntries },
                 movedTimeEntries,
                 noteFiles,
+                hiddenFields,
             },
         };
     }
@@ -94,6 +113,10 @@ export class TaskMovePlanner {
             leftBehind: plan.leftBehind,
             noteFiles: { moved: plan.noteFiles.moveIds.length, copied: plan.noteFiles.copyIds.length, left: plan.noteFiles.leftIds.length },
         };
+    }
+
+    private hasValueIn(args: TaskMoveHiddenValueArgs): boolean {
+        return args.tasks.some((task) => args.fields.some((field) => task[field] !== null && task[field] !== ''));
     }
 
     private timeEntryUsers(destination: GoalPermissionsChecker): number[] | null {

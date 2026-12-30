@@ -1,4 +1,5 @@
 import { type } from 'arktype'
+import type { Request } from 'express'
 
 export const OrgRoles = {
   OWNER: 'owner',
@@ -49,3 +50,12 @@ export const OrganizationMemberArkTypeRemove = type({
 })
 
 export type OrganizationMemberArgRemove = typeof OrganizationMemberArkTypeRemove.infer
+
+export type ResolveOrganizationIdArgs = {
+  req: Request
+  // Name of the route parameter that may carry the id
+  paramName: 'orgId' | 'organizationId'
+}
+
+// conflict: the request names more than one organization, or an id that is not a positive integer
+export type ResolvedOrganizationId = { ok: true; organizationId: number | null } | { ok: false }

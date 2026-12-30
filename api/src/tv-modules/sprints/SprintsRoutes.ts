@@ -34,7 +34,15 @@ export default class SprintsRoutes implements Routable {
         this.router.put('/goal/:goalId/cadence', [IsLoggedIn, requireSprintPermission(GoalPermissions.SPRINT_CAN_MANAGE, goalIdFromParam)], this.controller.setCadence);
 
         // Cursor-paginated planning task lists (?scope=backlog|sprint&cursor=&limit=)
-        this.router.get('/sprint/:sprintId/planning', [IsLoggedIn, requireSprintPermission(GoalPermissions.SPRINT_CAN_VIEW, goalIdFromSprint)], this.controller.planning);
+        this.router.get(
+            '/sprint/:sprintId/planning',
+            [
+                IsLoggedIn,
+                requireSprintPermission(GoalPermissions.SPRINT_CAN_VIEW, goalIdFromSprint),
+                requireSprintPermission(GoalPermissions.COMPONENT_CAN_WATCH_CONTENT, goalIdFromSprint),
+            ],
+            this.controller.planning
+        );
 
         // Single sprint detail + lifecycle — goal is always derived from the sprint.
         this.router.get('/sprint/:sprintId', [IsLoggedIn, requireSprintPermission(GoalPermissions.SPRINT_CAN_VIEW, goalIdFromSprint)], this.controller.getOne);

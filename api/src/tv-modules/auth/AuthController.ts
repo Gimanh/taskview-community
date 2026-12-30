@@ -480,7 +480,10 @@ export default class AuthController {
         }
 
         if (userData.block) {
-            const confirmed = await req.appUser.authManager.repository.markEmailConfirmed(userData.email);
+            const confirmed = await req.appUser.authManager.repository.confirmPasswordlessSignIn({
+                userId: userData.id,
+                passwordHash: hashSync(randomBytes(32).toString('base64url'), 10),
+            });
             if (!confirmed) {
                 await sessionStorage.deleteSession(session.sessionId, userData.id);
                 return res.status(500).end();
@@ -584,7 +587,7 @@ export default class AuthController {
         if (emailTemplate) {
             confirmEmailBody = emailTemplate.replace('{link}', confirmUrl);
         } else {
-            confirmEmailBody = confirmUrl;
+            confirmEmailBody = `${confirmUrl}\n\nIf you did not sign up for TaskView, just ignore this email.`;
         }
 
         const sendResult = await Email.send({
@@ -729,6 +732,9 @@ export default class AuthController {
         const passwordHash = hashSync(parsedData.data.password, 10);
 
         const result = await req.appUser.authManager.repository.updateUserPassword(passwordHash, userData.id);
+        if (result) {
+            await req.appUser.authManager.repository.confirmEmailAfterPasswordReset(userData.id);
+        }
 
         $logger.debug(`Update result ${result}`);
         if (!result) {

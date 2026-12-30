@@ -29,6 +29,7 @@ type FakeSetup = {
     quota?: FileQuotaState;
     storageConfigured?: boolean;
     providers?: string[];
+    noteVisible?: boolean;
 };
 
 const SOURCE_ALL = [GoalPermissions.FILE_CAN_VIEW, GoalPermissions.FILE_CAN_MANAGE];
@@ -64,10 +65,17 @@ function plan(setup: FakeSetup = {}) {
         targetGoalId: TARGET,
         source: checker(setup.source ?? SOURCE_ALL),
         destination: checker(setup.target ?? TARGET_ALL),
+        noteVisible: setup.noteVisible ?? true,
     });
 }
 
 describe('TaskNoteFilesPlanner', () => {
+    it('takes no file named by a note the user may not read, but still the files of comments that go along', async () => {
+        expect(await plan({ noteVisible: false })).toEqual({ moveIds: [], copyIds: [], leftIds: [] });
+        expect(await plan({ noteVisible: false, mode: 'copy' })).toEqual({ moveIds: [], copyIds: [], leftIds: [] });
+        expect(await plan({ noteVisible: false, commentFiles: [FILE_A] })).toEqual({ moveIds: [FILE_A], copyIds: [], leftIds: [] });
+    });
+
     it('moves a file that only the moved tasks use', async () => {
         expect(await plan()).toEqual({ moveIds: [FILE_A], copyIds: [], leftIds: [] });
     });

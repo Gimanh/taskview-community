@@ -19,7 +19,7 @@ export class TaskNoteFilesPlanner {
     async plan(args: TaskNoteFilesPlanArgs): Promise<TaskMoveNoteFilesPlan> {
         const plan: TaskMoveNoteFilesPlan = { moveIds: [], copyIds: [], leftIds: [] };
 
-        const notes = await this.repository.fetchNotes(args.taskIds);
+        const notes = args.noteVisible ? await this.repository.fetchNotes(args.taskIds) : [];
         // Comments stay with the original when a task is copied, so their attachments matter only to a move
         const commentFileIds = args.mode === 'move' ? await this.repository.fetchCommentFileIds(args.taskIds) : [];
         const referenced = [...new Set([...notes.flatMap((task) => TaskNoteFileRefs.extract(task.note)), ...commentFileIds])];

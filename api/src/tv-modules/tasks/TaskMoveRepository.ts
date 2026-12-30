@@ -17,6 +17,7 @@ import {
     TimeEntriesSchema,
 } from 'taskview-db-schemas';
 import { Database } from '../../modules/db';
+import { hideTaskFields } from './task-field-visibility';
 import { TaskNoteFileRefs } from './TaskNoteFileRefs';
 import { TasksRepository } from './TasksRepository';
 import type {
@@ -106,6 +107,11 @@ export class TaskMoveRepository {
             ),
             recurrence: recurrenceTasks.size,
         };
+    }
+
+    async fetchTasks(taskIds: number[]): Promise<TasksSchemaTypeForSelect[]> {
+        if (taskIds.length === 0) return [];
+        return this.db.dbDrizzle.select().from(TasksSchema).where(inArray(TasksSchema.id, taskIds));
     }
 
     async fetchNotes(taskIds: number[]): Promise<TaskNote[]> {
@@ -267,8 +273,9 @@ export class TaskMoveRepository {
             await this.lockBacklog(tx, plan.targetGoalId);
             let order = await this.nextBacklogOrder(tx, plan.targetGoalId);
             for (const id of plan.taskIds) {
-                const source = byId.get(id);
-                if (!source) continue;
+                const original = byId.get(id);
+                if (!original) continue;
+                const source = hideTaskFields({ task: { ...original }, fields: plan.hiddenFields });
                 const parentId = id === plan.rootTaskId || source.parentId === null ? null : (newIds.get(source.parentId) ?? null);
                 const [copy] = await tx
                     .insert(TasksSchema)

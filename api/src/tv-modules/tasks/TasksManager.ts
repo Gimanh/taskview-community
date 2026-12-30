@@ -50,6 +50,7 @@ import {
     type TasksArgToggleTaskUsers,
 } from './tasks.server.types';
 import type { KanbanArgFetchTasksForColumn, KanbanArgFilters } from '../kanban/types';
+import { GoalPermissionsFetcher } from '../../core/GoalPermissionsFetcher';
 import { hideUnwatchableTaskFields } from './task-field-visibility';
 
 export class TasksManager {
@@ -236,11 +237,15 @@ export class TasksManager {
                 Object.entries(obj).map(([k, v]) => [toCamel(k), v && typeof v === 'object' ? normalizeKeys(v) : v])
             );
 
-        const normalizedHistory: (TasksSchemaTypeForSelect & { historyId: number | null })[] = history.map((item) => {
-            return normalizeKeys({ ...item.task, history_id: item.history_id });
-        });
+        // Rights of the task as it is now: a snapshot may still name a project the task was moved out of
+        const checker = await this.user.permissionsFetcher.getPermissionsForType(
+            data.taskId,
+            GoalPermissionsFetcher.PERMISSION_TYPE_FOR_TASK
+        );
 
-        return normalizedHistory;
+        return history.map((item) =>
+            hideUnwatchableTaskFields({ task: normalizeKeys({ ...item.task, history_id: item.history_id }), checker })
+        );
     }
 
     async recoverTaskHistory(data: TaskArgRestoreTaskHistory) {
