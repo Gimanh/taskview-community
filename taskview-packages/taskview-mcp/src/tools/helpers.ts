@@ -27,9 +27,16 @@ export function ok(data: unknown) {
 
 const API_REASON_MAX_LENGTH = 300
 
+function structuredReason(data: unknown): string | null {
+  if (typeof data !== 'object' || data === null || !('message' in data) || typeof data.message !== 'string') return null
+  const code = 'code' in data && typeof data.code === 'string' ? `${data.code} - ` : ''
+  return `${code}${data.message}`
+}
+
 function apiReason(e: unknown): string | null {
-  if (!isAxiosError(e) || typeof e.response?.data !== 'string') return null
-  const reason = e.response.data.trim()
+  if (!isAxiosError(e)) return null
+  const data = e.response?.data
+  const reason = (typeof data === 'string' ? data : structuredReason(data))?.trim()
   if (!reason || reason.startsWith('<')) return null
   return reason.slice(0, API_REASON_MAX_LENGTH)
 }

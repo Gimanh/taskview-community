@@ -63,6 +63,7 @@
                 variant="soft"
                 @click="save"
               />
+              <OrgWorkTimeSetting :organization="organization" />
             </div>
           </template>
 
@@ -113,6 +114,7 @@ import { useTaskView } from '@/composables/useTaskView'
 import { useOrgPermissions } from '@/composables/useOrgPermissions'
 import OrgMembersTable from './OrgMembersTable.vue'
 import OrgSsoSettings from './OrgSsoSettings.vue'
+import OrgWorkTimeSetting from './OrgWorkTimeSetting.vue'
 
 const open = defineModel<boolean>({ default: false })
 const props = defineProps<{

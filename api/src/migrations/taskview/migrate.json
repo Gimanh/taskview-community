@@ -1040,5 +1040,20 @@
             "New index tasks.integration_task_map(task_id): the task → issue lookup now runs whenever a task's comments are opened and on every comment sent to the provider.",
             "New table tv_comments.comment_external_actions: one row per comment sent or edited towards the provider ('send') and per press of a task's comment sync button ('sync'), counted per user over a time window for COMMENTS_EXTERNAL_RATE_LIMIT_PER_HOUR and the sync button cap. Rows older than a day can be removed."
         ]
+    },
+    "1.83.0": {
+        "version": "1.83.0",
+        "name": "Working time records",
+        "releaseDate": "20261229",
+        "scripts": [
+            "/1.83.0/0.create-work-time-settings.sql",
+            "/1.83.0/1.create-work-time-sessions.sql",
+            "/1.83.0/2.create-work-time-breaks.sql"
+        ],
+        "description": [
+            "New schema tv_work_time and table tv_work_time.settings: per organization, whether working time records are turned on (off by default; no row means off). updated_by is the admin who last changed it.",
+            "New table tv_work_time.sessions: a member's working day in an organization, from clock in (or a manual entry) to clock out. ended_at is NULL while the session runs; at most one running session per member and organization (partial unique index). source is 'clock' or 'manual'; auto_stopped marks a session closed by the hourly job after the organization's time_tracking_autostop_hours; edited_at is the last manual change.",
+            "New table tv_work_time.breaks: breaks inside a session. ended_at is NULL while the break runs; at most one running break per session."
+        ]
     }
 }

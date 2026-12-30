@@ -1,7 +1,7 @@
 <template>
   <div
     v-if="compact"
-    class="flex items-center justify-center gap-2"
+    class="flex flex-wrap items-center justify-center gap-2"
     data-testid="sidebar-workspace-links"
   >
     <UTooltip
@@ -53,6 +53,7 @@ import { useI18n } from 'vue-i18n'
 import { storeToRefs } from 'pinia'
 import { useOrganizationStore } from '@/stores/organization.store'
 import { useOrgPermissions } from '@/composables/useOrgPermissions'
+import { useWorkTimeStore } from '@/stores/work-time.store'
 import { getWorkspaceLinkProviders, isWorkspaceLinksCompact } from '@/extensions/registry'
 import type { WorkspaceLink } from '@/extensions/types'
 import TvGoalLikeItem from '@/components/features/base/TvGoalLikeItem.vue'
@@ -63,11 +64,14 @@ const route = useRoute()
 const { currentOrg } = storeToRefs(useOrganizationStore())
 const { isAdmin } = useOrgPermissions(() => currentOrg.value)
 const extensionLinks = getWorkspaceLinkProviders().map((provide) => provide())
+const workTimeStore = useWorkTimeStore()
+const workTimeEnabled = computed(() => workTimeStore.enabled && workTimeStore.organizationId === currentOrg.value?.id)
 
 const ownLinks = computed(() => [
   { name: 'analytics', icon: 'i-lucide-bar-chart-3', label: t('userMenu.analytics') },
   ...(isAdmin.value ? [{ name: 'invoices', icon: 'i-lucide-receipt', label: t('userMenu.invoices') }] : []),
   { name: 'time-reports', icon: 'i-lucide-clock-4', label: t('userMenu.timeReports') },
+  ...(workTimeEnabled.value ? [{ name: 'work-time', icon: 'i-lucide-calendar-clock', label: t('workTime.title') }] : []),
   ...(isAdmin.value ? [{ name: 'import', icon: 'i-lucide-download', label: t('userMenu.import') }] : []),
 ])
 

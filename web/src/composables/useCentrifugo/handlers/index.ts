@@ -14,6 +14,7 @@ import {
   handleTimeEntryStopped,
   handleTimeEntryUpdated,
 } from './time-entry'
+import { handleWorkTimeChanged } from './work-time'
 
 export const eventHandlers: { [K in keyof RealtimeEventMap]: RealtimeHandler<K> } = {
   'notification': handleNotification,
@@ -23,6 +24,7 @@ export const eventHandlers: { [K in keyof RealtimeEventMap]: RealtimeHandler<K> 
   'time-entry.created': handleTimeEntryCreated,
   'time-entry.updated': handleTimeEntryUpdated,
   'time-entry.deleted': handleTimeEntryDeleted,
+  'work-time.changed': handleWorkTimeChanged,
   'recurrence.instanceCreated': handleRecurrenceInstanceCreated,
   'files.changed': handleFilesChanged,
   'tags.changed': handleTagsChanged,

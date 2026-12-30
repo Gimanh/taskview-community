@@ -98,6 +98,12 @@ export const uiPluginOptions: NuxtUIOptions = {
           md: {
             leadingIcon: 'size-3.5',
           },
+          sm: {
+            base: 'rounded-lg',
+          },
+          xs: {
+            base: 'rounded-md',
+          },
         },
       },
     },

@@ -177,6 +177,11 @@ function buildRoutes(extensions: TvWebExtension[]): RouteRecordRaw[] {
           component: () => import('./pages/user/time-reports.vue'),
         },
         {
+          path: 'work-time',
+          name: 'work-time',
+          component: () => import('./pages/user/work-time.vue'),
+        },
+        {
           path: ':projectId/time-reports',
           name: 'project-time-reports',
           component: () => import('./pages/user/project-time-reports.vue'),

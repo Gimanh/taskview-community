@@ -34,6 +34,13 @@ export type RealtimeEventMap = {
     entryId: number
     taskId: number
   }
+  // Ids only: the client refetches its own working time records through REST
+  'work-time.changed': {
+    event: 'work-time.changed'
+    organizationId: number
+    sessionId: number
+    action: string
+  }
   // Ids only: task fields are permission-gated per role, so the payload never
   // carries content — the client fetches the task through REST.
   'recurrence.instanceCreated': {

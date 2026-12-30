@@ -29,6 +29,7 @@ import TvFilesApi from "./api/files";
 import TvAutomationsApi from "./api/automations";
 import TvCommentsApi from "./api/comments";
 import TvCalendarFeedApi from "./api/calendar-feed";
+import TvWorkTimeApi from "./api/work-time";
 
 export class TvApi {
 
@@ -87,6 +88,7 @@ export class TvApi {
     public comments: TvCommentsApi;
 
     public calendarFeed: TvCalendarFeedApi;
+    public workTime: TvWorkTimeApi;
 
     constructor($axios: AxiosInstance) {
         this.$axios = $axios;
@@ -143,6 +145,7 @@ export class TvApi {
         this.automations = new TvAutomationsApi(this.$axios);
         this.comments = new TvCommentsApi(this.$axios);
         this.calendarFeed = new TvCalendarFeedApi(this.$axios);
+        this.workTime = new TvWorkTimeApi(this.$axios);
     }
 
     public get baseUrl(): string | undefined {

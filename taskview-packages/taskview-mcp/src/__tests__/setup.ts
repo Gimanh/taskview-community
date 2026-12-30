@@ -42,6 +42,11 @@ export function mockApi(overrides: Record<string, Record<string, unknown>> = {})
       pinned: noop, setPinned: noop, decisions: noop, setDecision: noop,
       taskState: noop, setTaskState: noop, mentionable: noop,
     },
+    workTime: {
+      fetchSettings: noop, updateSettings: noop, fetchStatus: noop,
+      clockIn: noop, startBreak: noop, endBreak: noop, clockOut: noop,
+      fetchSessions: noop, createSession: noop, updateSession: noop, deleteSession: noop, fetchMonth: noop,
+    },
   }
 
   for (const [ns, methods] of Object.entries(overrides)) {

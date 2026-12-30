@@ -34,3 +34,4 @@ export * from '@/api/files.types';
 export * from '@/api/automations.types';
 export * from '@/api/comments.types';
 export * from '@/api/calendar-feed.types';
+export * from '@/api/work-time.types';

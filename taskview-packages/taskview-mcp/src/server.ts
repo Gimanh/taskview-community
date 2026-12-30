@@ -14,6 +14,7 @@ import { registerOrganizationsTools } from './tools/organizations.js'
 import { registerTimeTrackingTools } from './tools/time-tracking.js'
 import { registerFilesTools } from './tools/files.js'
 import { registerCommentsTools } from './tools/comments.js'
+import { registerWorkTimeTools } from './tools/work-time.js'
 
 const INSTRUCTIONS = `TaskView is a project and task management platform.
 
@@ -39,6 +40,8 @@ FILES: tasks and projects can have file attachments, identified by a uuid fileId
 
 COMMENTS: a task has a discussion. list_comments returns root comments with their replies; replies are one level deep. A comment body is HTML, like a note. A comment can be pinned (set_comment_pinned) and, separately, marked as a decision of the task (set_comment_decision). For "what was decided" call list_comment_decisions instead of reading the whole discussion. To mention someone, take their userId from list_comment_mentionable and use the mention markup described in add_comment. Comments need the comment permissions of the project; a project that has not granted them answers with an error.
 
+WORKING TIME: separate from task timers. It is the user's own working day per organization - clock_in, start_work_break, end_work_break, clock_out, plus entries added or fixed afterwards. Call get_work_time_status first to see whether the user is working or on a break. All times are ISO 8601 instants; convert the user's local times with their timezone, and pass their IANA timezone to get_work_time_month. Working time records must be turned on in the organization (get_work_time_settings); an organization with them off answers with the code disabled.
+
 TASK LINKS: to give the user a link to a task, use the "url" field returned by get_task, create_task and update_task. Never build a task URL yourself — the web app address and the route are not derivable from task fields. If "url" is missing, say the link is unavailable instead of guessing one.`
 
 export function createMcpServer({ api, appUrl }: CreateMcpServerArgs) {
@@ -63,6 +66,7 @@ export function createMcpServer({ api, appUrl }: CreateMcpServerArgs) {
   registerTimeTrackingTools(server, api)
   registerFilesTools(server, api)
   registerCommentsTools(server, api)
+  registerWorkTimeTools({ server, api })
 
   return server
 }
