@@ -16,6 +16,7 @@ import $api from '@/helpers/axios'
 import { $ls } from '@/plugins/axios'
 import { redirectToUser } from '@/components/features/auth/auth.helper'
 import LoginForm from '@/components/features/auth/LoginForm.vue'
+import { takeLoginHandoffVerifier } from '@/components/features/auth/login-handoff'
 
 type LoginTokens = {
   code: string
@@ -33,8 +34,14 @@ const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 
-async function loginByCode(code: string, email: string) {
-  const result = await $api.post<LoginResponse>('/module/auth/login-by-code', { code, email })
+async function loginByCode(code: string, email: string): Promise<boolean> {
+  // A sign-in link not started from this browser or app (sent by someone else) must not switch the session
+  const verifier = await takeLoginHandoffVerifier()
+  if (!verifier) {
+    toast.add({ title: t('auth.error'), description: t('auth.loginLinkNotStartedHere'), color: 'error' })
+    return false
+  }
+  const result = await $api.post<LoginResponse>('/module/auth/login-by-code', { code, email, verifier })
   if (result?.data.access) {
     $ls.setToken(result.data.access)
     $ls.setRefreshToken(result.data.refresh)
@@ -42,6 +49,7 @@ async function loginByCode(code: string, email: string) {
     await $ls.updateUserStoreByToken()
     await redirectToUser(router)
   }
+  return true
 }
 
 onMounted(async () => {
@@ -60,6 +68,7 @@ onMounted(async () => {
       account_blocked: 'auth.ssoAccountBlocked',
       account_deactivated: 'auth.ssoAccountDeactivated',
       not_provisioned: 'auth.ssoNotProvisioned',
+      outdated_client: 'auth.ssoOutdatedClient',
     }[String(route.query.sso_error)] ?? 'auth.ssoError'
 
     toast.add({
@@ -73,8 +82,7 @@ onMounted(async () => {
   if (tokens) {
     try {
       const result = JSON.parse(decodeURIComponent(tokens)) as LoginTokens
-      await loginByCode(result.code, result.email)
-      return
+      if (await loginByCode(result.code, result.email)) return
     } catch (error) {
       console.error('Failed to process tokens from URL:', error)
       toast.add({

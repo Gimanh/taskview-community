@@ -138,6 +138,8 @@ export type SsoCallbackError =
   | 'account_blocked'
   | 'account_deactivated'
   | 'not_provisioned'
+  // the client did not bind the sign-in to itself (an app version from before cve-20)
+  | 'outdated_client'
 
 export type CheckSsoScimAccessArgs = {
   config: SsoConfigsSchemaTypeForSelect

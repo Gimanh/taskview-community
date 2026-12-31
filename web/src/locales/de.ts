@@ -73,6 +73,8 @@ export default {
     ssoAccountDeactivated: 'Ihr Zugang zur Organisation ist deaktiviert. Wenden Sie sich an Ihren Administrator.',
     ssoNotProvisioned: 'Sie wurden der Organisation noch nicht hinzugefügt. Wenden Sie sich an Ihren Administrator.',
     ssoAccountBlocked: 'Dieses Konto ist gesperrt. Wenden Sie sich an Ihren Administrator.',
+    ssoOutdatedClient: 'Aktualisieren Sie die App, um sich per SSO oder mit einem Social-Konto anzumelden.',
+    loginLinkNotStartedHere: 'Dieser Anmeldelink wurde nicht in diesem Browser oder dieser App gestartet. Starten Sie die Anmeldung hier.',
     invalidEmail: 'Ungültige E-Mail-Adresse',
     loginRequired: 'Anmeldung erforderlich',
     passwordRequired: 'Passwort erforderlich',

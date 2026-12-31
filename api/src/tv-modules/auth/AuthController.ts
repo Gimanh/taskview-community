@@ -29,6 +29,7 @@ import {
     type ValidateTokenArgs,
 } from '../../types/auth.types';
 import { safeEqual } from '../../utils/crypto';
+import { handoffLoginCode, parseLoginCode, readHandoffState, verifierMatches } from './login-handoff';
 import { generateString, isEmail, time } from '../../utils/helpers';
 import { AccountDeletion } from './AccountDeletion';
 import { LoginMethods } from './LoginMethods';
@@ -274,6 +275,11 @@ export default class AuthController {
             return res.status(400).send('User not found');
         }
 
+        const handoff = readHandoffState(req.query.state ?? req.body?.state);
+        if (!handoff.challenge) {
+            return res.redirect(`${process.env.APP_URL}/login?sso_error=outdated_client`);
+        }
+
         // Providers may return mixed-case addresses; every other login path stores emails lowercased
         const email = user.email.trim().toLowerCase();
 
@@ -319,7 +325,10 @@ export default class AuthController {
 
         const code = this.generateLoginCode();
 
-        const result = await req.appUser.authManager.repository.updateLoginCode(code, userData.email);
+        const result = await req.appUser.authManager.repository.updateLoginCode(
+            handoffLoginCode({ code, challenge: handoff.challenge }),
+            userData.email
+        );
 
         if (!result) {
             $logger.error(`Can not update login code for user`);
@@ -333,16 +342,8 @@ export default class AuthController {
 
         const encodedAuthData = encodeURIComponent(JSON.stringify(authData));
 
-        try {
-            const platformData = JSON.parse(req.query.state as string);
-
-            if (platformData.platform === "mobile") {
-                return res.redirect(
-                    `taskview://login?tokens=${encodedAuthData}`
-                );
-            }
-        } catch {
-            $logger.info(`Can not parse platform data from state: ${req.query.state}`);
+        if (handoff.platform === 'mobile') {
+            return res.redirect(`taskview://login?tokens=${encodedAuthData}`);
         }
 
         return res.redirect(`${process.env.APP_URL}/login?tokens=${encodedAuthData}`);
@@ -417,6 +418,7 @@ export default class AuthController {
         const schema = z.object({
             email: z.string().trim().email().toLowerCase(),
             code: z.string().trim().min(6).max(64),
+            verifier: z.string().min(43).max(128).optional(),
         });
 
         const data = schema.safeParse(req.body);
@@ -444,13 +446,17 @@ export default class AuthController {
             return res.status(429).send({ message: 'Too many attempts, get new code' });
         }
 
-        const tokenFromDb = attempt.rememberToken.split(':');
+        const stored = parseLoginCode(attempt.rememberToken);
 
-        if (tokenFromDb.length !== 2 || !safeEqual(tokenFromDb[0], data.data.code)) {
+        if (!stored || !safeEqual(stored.code, data.data.code)) {
             return res.status(400).send({ message: 'Invalid code' });
         }
 
-        if (tokenFromDb[1] && Date.now() - +tokenFromDb[1] > LOGIN_CODE_TTL_MS) {
+        if (stored.challenge && !verifierMatches({ challenge: stored.challenge, verifier: data.data.verifier })) {
+            return res.status(400).send({ message: 'Invalid code' });
+        }
+
+        if (stored.issuedAt && Date.now() - stored.issuedAt > LOGIN_CODE_TTL_MS) {
             await req.appUser.authManager.repository.updateLoginCode(null, userData.email);
             return res.status(400).send({ message: 'Code expired, get new code' });
         }

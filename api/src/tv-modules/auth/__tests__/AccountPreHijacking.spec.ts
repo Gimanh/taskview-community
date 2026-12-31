@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { createHash, randomBytes } from 'crypto';
 import type { Request, Response } from 'express';
 import type http from 'http';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -90,10 +91,12 @@ describe('account pre-hijacking (cve-16)', () => {
         const email = newEmail();
         await register(email);
 
+        const verifier = randomBytes(32).toString('base64url');
+        const challenge = createHash('sha256').update(verifier).digest('base64url');
         const req = {
             user: { email, provider: 'github' },
             appUser: { authManager: { repository: authModel } },
-            query: {},
+            query: { state: JSON.stringify({ platform: '', challenge }) },
         } as unknown as Request;
         const res = {
             redirect: vi.fn(),
@@ -104,7 +107,7 @@ describe('account pre-hijacking (cve-16)', () => {
 
         const location = vi.mocked(res.redirect).mock.calls[0][0] as unknown as string;
         const tokens = JSON.parse(decodeURIComponent(new URL(location).searchParams.get('tokens') as string));
-        expect((await api.post('/module/auth/login-by-code', tokens)).status).toBe(200);
+        expect((await api.post('/module/auth/login-by-code', { ...tokens, verifier })).status).toBe(200);
 
         expect((await passwordLogin(email, ATTACKER_PASSWORD)).status).toBe(400);
     });

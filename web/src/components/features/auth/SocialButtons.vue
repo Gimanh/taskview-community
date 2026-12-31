@@ -42,6 +42,7 @@ import { useI18n } from 'vue-i18n'
 import { Capacitor } from '@capacitor/core'
 import { Browser } from '@capacitor/browser'
 import { useAdditionalServer } from '@/composables/useAdditionalServer'
+import { startLoginHandoff } from './login-handoff'
 
 type Provider = 'google' | 'github' | 'apple'
 
@@ -63,7 +64,8 @@ async function handleLogin(provider: Provider) {
   const { mainServer } = await useAdditionalServer()
 
   const platform = Capacitor.isNativePlatform() ? 'mobile' : 'web'
-  const url = `${mainServer.value}/module/auth/provider/${provider}?platform=${platform}`
+  const challenge = await startLoginHandoff()
+  const url = `${mainServer.value}/module/auth/provider/${provider}?platform=${platform}&challenge=${challenge}`
 
   if (Capacitor.isNativePlatform()) {
     await Browser.open({ url })

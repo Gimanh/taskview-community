@@ -7,6 +7,7 @@ import { RequireAnyLoginMethod, RequireLoginMethod, RequireSocialProvider } from
 import { RequireAccountDeletion } from './middlewares/require-account-deletion';
 import passport from './strategies/passport-login';
 import { ExternalProviderScope } from './strategies/external-auth.types';
+import { readHandoffChallenge } from './login-handoff';
 export default class AuthRoutes implements Routable {
     private readonly router: ReturnType<typeof Router>;
     private readonly authController: AuthController;
@@ -50,6 +51,7 @@ export default class AuthRoutes implements Routable {
                 session: false,
                 state: JSON.stringify({
                     platform: req.query.platform || '',
+                    challenge: readHandoffChallenge(req.query.challenge) ?? '',
                 })
             })(req, res, next)
         );

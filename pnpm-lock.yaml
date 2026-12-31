@@ -418,6 +418,9 @@ importers:
       '@internationalized/date':
         specifier: ^3.10.1
         version: 3.11.0
+      '@noble/hashes':
+        specifier: 1.8.0
+        version: 1.8.0
       '@nuxt/ui':
         specifier: ^4.13.1
         version: 4.13.1(93acd469072b138f25c32e198a7e0d7e)
@@ -13494,7 +13497,7 @@ snapshots:
       estree-walker: 2.0.2
       magic-string: 0.30.21
       postcss: 8.5.33
-      source-map-js: 1.2.1
+      source-map-js: 1.2.4
 
   '@vue/compiler-ssr@3.5.27':
     dependencies:

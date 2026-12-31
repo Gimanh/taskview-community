@@ -380,3 +380,25 @@ export type LoginAttemptSubject = {
     key: string;
     limit: number;
 };
+
+export type LoginHandoffState = {
+    platform: string;
+    challenge: string | null;
+};
+
+export type HandoffLoginCodeArgs = {
+    // "code:issuedAt" as generated for any login code
+    code: string;
+    challenge: string;
+};
+
+export type ParsedLoginCode = {
+    code: string;
+    issuedAt: number | null;
+    challenge: string | null;
+};
+
+export type VerifierMatchArgs = {
+    challenge: string;
+    verifier: unknown;
+};
