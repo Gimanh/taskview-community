@@ -8,6 +8,7 @@ import type { FileStorageFactory } from '../files/storage/FileStorageFactory';
 import type { FileInsertArgs } from '../files/types';
 import type { TaskMoveRepository } from './TaskMoveRepository';
 import type { TaskNoteFilesPlanner } from './TaskNoteFilesPlanner';
+import type { TaskWatchableField } from './tasks.server.types';
 
 const NumberFromString = type('string | number').pipe((v) => Number(v));
 
@@ -78,6 +79,13 @@ export type TaskMovePlan = {
     leftBehind: TaskMoveLeftBehind;
     movedTimeEntries: number;
     noteFiles: TaskMoveNoteFilesPlan;
+    // Task fields the user may not see in the source project: a copy leaves them empty
+    hiddenFields: TaskWatchableField[];
+};
+
+export type TaskMoveHiddenValueArgs = {
+    tasks: TasksSchemaTypeForSelect[];
+    fields: TaskWatchableField[];
 };
 
 export type TaskMoveDecision = { ok: true; plan: TaskMovePlan } | { ok: false; reason: TaskMoveBlockReason };
@@ -159,6 +167,8 @@ export type TaskNoteFilesPlanArgs = {
     targetGoalId: number;
     source: GoalPermissionsChecker;
     destination: GoalPermissionsChecker;
+    // Files named only by a note the user may not read stay where they are
+    noteVisible: boolean;
 };
 
 export type TaskNoteFilesInGoalArgs = {

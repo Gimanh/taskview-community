@@ -8,6 +8,7 @@ import type {
 import type { AppUser } from '../../core/AppUser';
 import { eventBus } from '../../core/EventBus';
 import { $logger } from '../../modules/logget';
+import { hideUnwatchableTaskFields } from '../tasks/task-field-visibility';
 import { SprintScheduler } from './SprintScheduler';
 import { SprintsRepository } from './SprintsRepository';
 import type {
@@ -286,6 +287,8 @@ export class SprintsManager {
         const sprint = await this.repository.getById(args.sprintId);
         if (!sprint) return null;
 
+        const checker = await this.user.permissionsFetcher.getCheckerForGoal(sprint.goalId);
+
         if (args.scope === 'sprint') {
             const rows = await this.repository.getSprintTasksForPlanning({
                 sprintId: args.sprintId,
@@ -294,7 +297,7 @@ export class SprintsManager {
             });
             const { tasks, nextCursor } = this.paginate(rows, args.limit);
             const totalPoints = await this.repository.sumEstimateForSprint(args.sprintId);
-            return { tasks, nextCursor, totalPoints };
+            return { tasks: tasks.map((task) => hideUnwatchableTaskFields({ task, checker })), nextCursor, totalPoints };
         }
 
         const rows = await this.repository.getBacklogTasksForPlanning({
@@ -303,7 +306,8 @@ export class SprintsManager {
             cursor: args.cursor,
             limit: args.limit,
         });
-        return this.paginate(rows, args.limit);
+        const { tasks, nextCursor } = this.paginate(rows, args.limit);
+        return { tasks: tasks.map((task) => hideUnwatchableTaskFields({ task, checker })), nextCursor };
     }
 
     private paginate(

@@ -40,6 +40,7 @@
     "@iconify-json/mdi": "^1.2.3",
     "@iconify/vue": "^5.0.0",
     "@internationalized/date": "^3.10.1",
+    "@noble/hashes": "1.8.0",
     "@nuxt/ui": "^4.13.1",
     "@tanstack/table-core": "^8.21.3",
     "@tiptap/core": "^3.35.0",

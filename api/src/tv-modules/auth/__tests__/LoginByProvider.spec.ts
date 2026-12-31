@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'crypto';
 import type { Request, Response } from 'express';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { Database } from '../../../modules/db';
@@ -14,11 +15,13 @@ describe('loginByProvider email normalization', () => {
         await Database.getInstance().query('delete from tv_auth.users where lower(email) = $1', [lowerEmail]);
     });
 
+    const CHALLENGE = createHash('sha256').update(randomBytes(32).toString('base64url')).digest('base64url');
+
     const callWith = async (email: string) => {
         const req = {
             user: { email, provider: 'github' },
             appUser: { authManager: { repository: authModel } },
-            query: {},
+            query: { state: JSON.stringify({ platform: '', challenge: CHALLENGE }) },
         } as unknown as Request;
         const res = {
             redirect: vi.fn(),

@@ -319,6 +319,19 @@ export default `<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN">
                                         >
                                       </a>
                                     </div>
+                                    <p
+                                      style="
+                                        box-sizing: border-box;
+                                        margin: 24px 0 0 0;
+                                        font-family: 'arial', 'helvetica neue',
+                                          'helvetica', sans-serif;
+                                        font-size: 13px;
+                                        line-height: 140%;
+                                        color: #6b7280;
+                                      "
+                                    >
+                                      If you did not sign up for TaskView, just ignore this email.
+                                    </p>
                                   </td>
                                 </tr>
                               </tbody>

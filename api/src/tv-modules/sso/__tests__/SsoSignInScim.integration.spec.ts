@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'crypto'
 import type { Request, Response } from 'express'
 import { and, eq, inArray, like } from 'drizzle-orm'
 import {
@@ -28,6 +29,8 @@ let seq = 0
 
 const db = () => Database.getInstance().dbDrizzle
 const controller = new SsoController()
+// The sign-in is bound to the browser that started it (cve-20): the relay state carries the challenge
+const RELAY_STATE = JSON.stringify({ platform: '', challenge: createHash('sha256').update(randomBytes(32).toString('base64url')).digest('base64url') })
 const manager = new ScimManager()
 
 let ownerId = 0
@@ -67,7 +70,7 @@ async function signIn(args: SignInArgs): Promise<SignInOutcome> {
     status: () => res,
     tvJson: () => res,
   }
-  const req = { params: { configId: String(args.configId) }, body: {}, query: {} }
+  const req = { params: { configId: String(args.configId) }, body: { RelayState: RELAY_STATE }, query: {} }
   await controller.handleCallback(req as unknown as Request, res as unknown as Response)
   const query = new URL(location, 'http://app.test').searchParams
   return { tokens: query.has('tokens'), error: query.get('sso_error') }

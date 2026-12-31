@@ -7,6 +7,7 @@ import { PublicApiUrl } from '../../modules/public-url'
 import { logError } from '../../utils/api'
 import { generateLetters, generateString } from '../../utils/helpers'
 import AuthModel from '../auth/AuthModel'
+import { handoffLoginCode, readHandoffChallenge, readHandoffState } from '../auth/login-handoff'
 import { GoalsRepository } from '../goals/GoalsRepository'
 import { OrganizationRepository } from '../organizations/OrganizationRepository'
 import { ScimGroupProjectsManager } from '../scim/ScimGroupProjectsManager'
@@ -27,7 +28,7 @@ import {
   type ResolveSsoUserResult,
   type SsoCallbackError,
 } from './types'
-import type { UserDbRecord } from '../../types/auth.types'
+import type { LoginHandoffState, UserDbRecord } from '../../types/auth.types'
 
 export class SsoController {
   private readonly ssoRepo = new SsoRepository()
@@ -50,6 +51,17 @@ export class SsoController {
     }
 
     return generateString(7)
+  }
+
+  // SAML returns the relay state in the body, OIDC inside its own state parameter
+  private handoffOf(req: Request): LoginHandoffState {
+    const fromSaml = req.body?.RelayState
+    if (fromSaml) return readHandoffState(fromSaml)
+    try {
+      return readHandoffState(JSON.parse(String(req.query?.state ?? '')).relay)
+    } catch {
+      return { platform: '', challenge: null }
+    }
   }
 
   private redirectSsoError(res: Response, error: SsoCallbackError) {
@@ -166,7 +178,7 @@ export class SsoController {
 
     try {
       const provider = createSsoProvider(config)
-      const relayState = JSON.stringify({ platform: req.query.platform || '' })
+      const relayState = JSON.stringify({ platform: req.query.platform || '', challenge: readHandoffChallenge(req.query.challenge) ?? '' })
       await provider.initiateLogin(req, res, relayState)
     } catch (error) {
       $logger.error(error, `SSO initiate login error for config ${configId}`)
@@ -188,6 +200,9 @@ export class SsoController {
     try {
       const provider = createSsoProvider(config)
       const ssoResult = await provider.handleCallback(req)
+
+      const handoff = this.handoffOf(req)
+      if (!handoff.challenge) return this.redirectSsoError(res, 'outdated_client')
 
       if (!config.emailDomainRestriction) {
         return this.redirectSsoError(res, 'authentication_failed')
@@ -234,7 +249,7 @@ export class SsoController {
       })
 
       const code = generateLoginCode()
-      await this.authModel.updateLoginCode(code, userData.email)
+      await this.authModel.updateLoginCode(handoffLoginCode({ code, challenge: handoff.challenge }), userData.email)
 
       const authData = {
         code: code.split(':')[0],
@@ -242,19 +257,9 @@ export class SsoController {
       }
       const encodedAuthData = encodeURIComponent(JSON.stringify(authData))
 
-      try {
-        let relayState = req.body?.RelayState as string | undefined
-        if (!relayState && req.query?.state) {
-          const stateData = JSON.parse(req.query.state as string)
-          relayState = stateData.relay
-        }
-        if (relayState) {
-          const platformData = JSON.parse(relayState)
-          if (platformData.platform === 'mobile') {
-            return res.redirect(`taskview://login?tokens=${encodedAuthData}`)
-          }
-        }
-      } catch { /* relay state parse error — ignore, use web redirect */ }
+      if (handoff.platform === 'mobile') {
+        return res.redirect(`taskview://login?tokens=${encodedAuthData}`)
+      }
 
       return res.redirect(`${process.env.APP_URL}/login?tokens=${encodedAuthData}`)
     } catch (error) {

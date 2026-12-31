@@ -1,8 +1,8 @@
-import { and, count, eq, exists, gt, gte, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, count, eq, exists, gt, gte, isNotNull, lt, ne, sql } from 'drizzle-orm';
 import { AccountDeletionSchema, CollaborationUsersSchema, LoginCodeRequestsSchema, OrganizationMembersSchema, ScimUsersSchema, SsoIdentitiesSchema, UsersSchema } from 'taskview-db-schemas';
 import { Database } from '../../modules/db';
 import { $logger } from '../../modules/logget';
-import type { AddDeleteAccountCodeArgs, ConsumeLoginCodeArgs, DeleteAccountByCodeArgs, ConsumeReminderCodeArgs, LoginCodeAttempt, LoginCodeSendReservation, RegisterUserInDb, ReserveLoginCodeSendArgs, UpdateUserCredentialsArgs, UpdateUserEmailArgs, UpdateUserCredentialsResult, UserDbRecord } from '../../types/auth.types';
+import type { AddDeleteAccountCodeArgs, ConfirmPasswordlessSignInArgs, ConsumeLoginCodeArgs, DeleteAccountByCodeArgs, ConsumeReminderCodeArgs, LoginCodeAttempt, LoginCodeSendReservation, RegisterUserInDb, ReserveLoginCodeSendArgs, UpdateUserCredentialsArgs, UpdateUserEmailArgs, UpdateUserCredentialsResult, UserDbRecord } from '../../types/auth.types';
 
 export default class AuthModel {
     private readonly db: Database;
@@ -198,18 +198,37 @@ export default class AuthModel {
         }
     }
 
-    async markEmailConfirmed(email: string): Promise<boolean> {
-        if (!email) return false;
+    private awaitingConfirmation() {
+        return and(eq(UsersSchema.block, 1), isNotNull(UsersSchema.confirmEmailCode), ne(UsersSchema.confirmEmailCode, ''));
+    }
 
+    /**
+     * A code, social or SSO sign-in proves the mailbox, not that this person chose the password
+     * stored at registration, so that password is replaced.
+     */
+    async confirmPasswordlessSignIn(args: ConfirmPasswordlessSignInArgs): Promise<boolean> {
         try {
-            const result = await this.db.dbDrizzle
+            const rows = await this.db.dbDrizzle
                 .update(UsersSchema)
-                .set({ confirmEmailCode: null, block: 0 })
-                .where(sql`lower(${UsersSchema.email}) = ${email.toLowerCase()}`);
-            return (result.rowCount ?? 0) > 0;
-        } catch (error) {
-            $logger.error(error, `Error marking email confirmed for ${email}`);
+                .set({ block: 0, confirmEmailCode: null, password: args.passwordHash })
+                .where(and(eq(UsersSchema.id, args.userId), this.awaitingConfirmation()))
+                .returning({ id: UsersSchema.id });
+            return rows.length > 0;
+        } catch (error: unknown) {
+            $logger.error(error, 'Can not confirm email after passwordless sign-in');
             return false;
+        }
+    }
+
+    // The reset link went to the mailbox and its owner chose the new password
+    async confirmEmailAfterPasswordReset(userId: number): Promise<void> {
+        try {
+            await this.db.dbDrizzle
+                .update(UsersSchema)
+                .set({ block: 0, confirmEmailCode: null })
+                .where(and(eq(UsersSchema.id, userId), this.awaitingConfirmation()));
+        } catch (error: unknown) {
+            $logger.error(error, 'Can not confirm email after password reset');
         }
     }
 

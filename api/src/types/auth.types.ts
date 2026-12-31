@@ -123,6 +123,11 @@ export const ConfirmEmailReqDataSchema = z.object({
 
 export type ConfirmEmailReqData = z.infer<typeof ConfirmEmailReqDataSchema>;
 
+export type ConfirmPasswordlessSignInArgs = {
+    userId: number;
+    passwordHash: string;
+};
+
 export const RemindPasswordSchema = z.object({
     email: z.string(),
 });
@@ -374,4 +379,26 @@ export type LoginAttemptArgs = {
 export type LoginAttemptSubject = {
     key: string;
     limit: number;
+};
+
+export type LoginHandoffState = {
+    platform: string;
+    challenge: string | null;
+};
+
+export type HandoffLoginCodeArgs = {
+    // "code:issuedAt" as generated for any login code
+    code: string;
+    challenge: string;
+};
+
+export type ParsedLoginCode = {
+    code: string;
+    issuedAt: number | null;
+    challenge: string | null;
+};
+
+export type VerifierMatchArgs = {
+    challenge: string;
+    verifier: unknown;
 };

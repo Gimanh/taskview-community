@@ -1220,10 +1220,12 @@ describe('Comments module', () => {
         });
 
         it('detaches the attachments a move cannot take along', async () => {
+            // Seeing the priority every task carries keeps this a move rather than a copy (cve-18)
             const mover = await addMember('mover', [
                 ...WRITER,
                 GoalPermissions.TASKS_CAN_DELETE,
                 GoalPermissions.COMPONENT_CAN_ADD_TASKS,
+                GoalPermissions.TASKS_CAN_WATCH_PRIORITY,
             ]);
             await api.post('/module/collaboration', { goalId: otherGoalId, email: mover.email }, owner);
             const targetRole = await api.post('/module/collaborationroles', { goalId: otherGoalId, roleName: `mover-target-${RUN}` }, owner);

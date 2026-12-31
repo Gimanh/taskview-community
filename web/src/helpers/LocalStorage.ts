@@ -48,7 +48,7 @@ export default class LocalStorage {
     if (typeof value !== 'string') {
       value = JSON.stringify(value)
     }
-    Preferences.set({
+    await Preferences.set({
       key: this.key(key),
       value: value,
     })

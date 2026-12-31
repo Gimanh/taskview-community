@@ -266,6 +266,11 @@ export const TaskFieldPermissionsForWatching = {
 
 export type TaskWatchableField = keyof typeof TaskFieldPermissionsForWatching;
 
+export type HideTaskFieldsArgs<T extends object> = {
+    task: T;
+    fields: TaskWatchableField[];
+};
+
 export type HideUnwatchableTaskFieldsArgs<T extends object> = {
     task: T;
     checker: GoalPermissionsChecker;

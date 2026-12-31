@@ -38,6 +38,7 @@ import { Capacitor } from '@capacitor/core'
 import { Browser } from '@capacitor/browser'
 import $api from '@/helpers/axios'
 import { useAdditionalServer } from '@/composables/useAdditionalServer'
+import { startLoginHandoff } from './login-handoff'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -85,7 +86,8 @@ async function handleSubmit() {
 
     const { mainServer } = await useAdditionalServer()
     const platform = Capacitor.isNativePlatform() ? 'mobile' : 'web'
-    const url = `${mainServer.value}/module/sso/login/${provider.id}?platform=${platform}`
+    const challenge = await startLoginHandoff()
+    const url = `${mainServer.value}/module/sso/login/${provider.id}?platform=${platform}&challenge=${challenge}`
 
     if (Capacitor.isNativePlatform()) {
       await Browser.open({ url })

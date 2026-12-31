@@ -73,6 +73,8 @@ export default {
     ssoAccountDeactivated: 'Tu acceso a la organización está desactivado. Contacta con tu administrador.',
     ssoNotProvisioned: 'Todavía no te han añadido a la organización. Contacta con tu administrador.',
     ssoAccountBlocked: 'Esta cuenta está bloqueada. Contacta con tu administrador.',
+    ssoOutdatedClient: 'Actualiza la aplicación para iniciar sesión con SSO o una cuenta social.',
+    loginLinkNotStartedHere: 'Este enlace de inicio de sesión no se inició en este navegador o aplicación. Inicia sesión desde aquí.',
     invalidEmail: 'Dirección de correo electrónico inválida',
     loginRequired: 'El usuario es obligatorio',
     passwordRequired: 'La contraseña es obligatoria',
