@@ -1,3 +1,5 @@
+import type { NotificationMeta } from './NotificationProvider';
+
 export enum NotificationType {
     DEADLINE = 'deadline',
     ASSIGN = 'assign',
@@ -203,4 +205,41 @@ export type NotificationEmailContent = {
     title: string;
     body: string | null;
     link: string | null;
+};
+
+export type ContentAudienceSplitArgs = {
+    goalId: number;
+    recipients: DeadlineRecipient[];
+};
+
+export type ContentAudience = {
+    canWatch: number[];
+    cannotWatch: number[];
+};
+
+export type ContentAudienceNotifyArgs = ContentAudienceSplitArgs & {
+    taskId: number;
+    type: NotificationTypeName;
+    description: string | null;
+    buildMessage: (description: string | null) => NotificationMessage;
+    meta: NotificationMeta;
+};
+
+export type NotificationsFetchArgs = {
+    userId: number;
+    cursor?: number;
+    organizationId?: number;
+    goalIds?: number[];
+};
+
+export type NotificationMarkReadArgs = {
+    notificationId: number;
+    userId: number;
+    goalIds?: number[];
+};
+
+export type NotificationMarkAllReadArgs = {
+    userId: number;
+    organizationId?: number;
+    goalIds?: number[];
 };

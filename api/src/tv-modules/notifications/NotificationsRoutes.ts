@@ -2,6 +2,7 @@ import { Router } from 'express';
 import type { Routable } from '../../types/routable.type';
 import { IsLoggedIn } from '../auth/middlewares/is-logged-in';
 import { IsOrgMemberIfProvided } from '../../middlewares/is-org-member';
+import { RejectApiTokenAuth } from '../api-tokens/middlewares/RejectApiTokenAuth';
 import { NotificationsController } from './NotificationsController';
 
 export default class NotificationsRoutes implements Routable {
@@ -23,9 +24,9 @@ export default class NotificationsRoutes implements Routable {
         this.router.patch('/read', [IsLoggedIn], this.controller.markRead);
         this.router.patch('/read-all', [IsLoggedIn, IsOrgMemberIfProvided], this.controller.markAllRead);
         this.router.get('/preferences', [IsLoggedIn], this.controller.getPreferences);
-        this.router.put('/preferences', [IsLoggedIn], this.controller.savePreferences);
-        this.router.get('/connection-token', [IsLoggedIn], this.controller.connectionToken);
-        this.router.post('/device/register', [IsLoggedIn], this.controller.registerDevice);
-        this.router.post('/device/unregister', [IsLoggedIn], this.controller.unregisterDevice);
+        this.router.put('/preferences', [IsLoggedIn, RejectApiTokenAuth], this.controller.savePreferences);
+        this.router.get('/connection-token', [IsLoggedIn, RejectApiTokenAuth], this.controller.connectionToken);
+        this.router.post('/device/register', [IsLoggedIn, RejectApiTokenAuth], this.controller.registerDevice);
+        this.router.post('/device/unregister', [IsLoggedIn, RejectApiTokenAuth], this.controller.unregisterDevice);
     }
 }

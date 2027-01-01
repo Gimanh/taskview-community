@@ -2,12 +2,9 @@ import { eq, and, or, isNull, inArray } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { TasksSchema, TasksAssigneeSchema, GoalsSchema, CollaborationUsersSchema, UsersSchema } from 'taskview-db-schemas';
 import { getJobQueue, cancelJobBySingletonKey } from '../../../core/JobQueue';
-import { GoalPermissionsChecker } from '../../../core/GoalPermissionsChecker';
-import { GoalPermissionsRepository } from '../../../core/GoalPermissionsRepository';
 import { Database } from '../../../modules/db';
 import { $logger } from '../../../modules/logget';
-import { GoalPermissions } from '../../../types/auth.types';
-import { getNotificationService } from '../NotificationService';
+import { NotificationContentAudience } from '../NotificationContentAudience';
 import { NotificationMessages } from '../NotificationMessages';
 import { DeviceTokensRepository } from '../repositories/DeviceTokensRepository';
 import {
@@ -200,21 +197,16 @@ export class DeadlineScheduler {
     }
 
     private async deliver({ taskId, goalId, goalListId, organizationId, description, recipients, buildMessage }: ScheduledDeliveryArgs): Promise<void> {
-        // Description rides in the notification title, but it is gated by
-        // COMPONENT_CAN_WATCH_CONTENT — split recipients so those without
-        // the permission get a generic title (no leak over push).
-        const { canWatch, cannotWatch } = await this.splitByContentPermission(goalId, recipients);
-
-        $logger.info(`[DeadlineScheduler] Task ${taskId}: sending to content=[${canWatch.join(',')}] generic=[${cannotWatch.join(',')}]`);
-
-        const meta = { goalId, goalListId, organizationId: organizationId ?? null };
-
-        if (canWatch.length > 0) {
-            await getNotificationService().notifyMany(canWatch, NotificationType.DEADLINE, buildMessage(description), meta, taskId);
-        }
-        if (cannotWatch.length > 0) {
-            await getNotificationService().notifyMany(cannotWatch, NotificationType.DEADLINE, buildMessage(null), meta, taskId);
-        }
+        const { canWatch, cannotWatch } = await NotificationContentAudience.notify({
+            goalId,
+            taskId,
+            recipients,
+            type: NotificationType.DEADLINE,
+            description,
+            buildMessage,
+            meta: { goalId, goalListId, organizationId: organizationId ?? null },
+        });
+        $logger.info(`[DeadlineScheduler] Task ${taskId}: sent to content=[${canWatch.join(',')}] generic=[${cannotWatch.join(',')}]`);
     }
 
     private singletonKey(taskId: number): string {
@@ -266,33 +258,5 @@ export class DeadlineScheduler {
             $logger.error(err, '[DeadlineScheduler] Failed to resolve recipients');
             return null;
         }
-    }
-
-    /** Partition recipients into those allowed to see task content and those who are not. */
-    private async splitByContentPermission(goalId: number,recipients: DeadlineRecipient[]): Promise<{ canWatch: number[]; cannotWatch: number[] }> {
-        const permissionsRepo = new GoalPermissionsRepository();
-        const canWatch: number[] = [];
-        const cannotWatch: number[] = [];
-
-        await Promise.all(
-            recipients.map(async (recipient) => {
-                // Fail closed per-recipient: a permission-fetch error drops this
-                // recipient to the generic message, never aborts the whole job.
-                const permissions = await permissionsRepo
-                    .fetchPermissionsForGoalByUser({ goalId, userId: recipient.userId, email: recipient.email })
-                    .catch((err) => {
-                        $logger.error(err, `[DeadlineScheduler] permission check failed for user=${recipient.userId}`);
-                        return [];
-                    });
-                const checker = new GoalPermissionsChecker(permissions);
-                if (checker.hasPermissions(GoalPermissions.COMPONENT_CAN_WATCH_CONTENT)) {
-                    canWatch.push(recipient.userId);
-                } else {
-                    cannotWatch.push(recipient.userId);
-                }
-            }),
-        );
-
-        return { canWatch, cannotWatch };
     }
 }

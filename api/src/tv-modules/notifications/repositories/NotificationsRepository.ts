@@ -1,6 +1,12 @@
 import { and, eq, desc, lt, sql, inArray } from 'drizzle-orm';
 import { NotificationsSchema, TasksSchema, GoalsSchema, OrganizationsSchema, UsersSchema, type NotificationsSchemaTypeForSelect } from 'taskview-db-schemas';
-import type { NotificationCreateArgs, NotificationEmailRecord } from '../types';
+import type {
+    NotificationCreateArgs,
+    NotificationEmailRecord,
+    NotificationMarkAllReadArgs,
+    NotificationMarkReadArgs,
+    NotificationsFetchArgs,
+} from '../types';
 import { Database } from '../../../modules/db';
 import { callWithCatch } from '../../../utils/helpers';
 
@@ -26,23 +32,18 @@ export class NotificationsRepository {
         return result[0];
     }
 
-    async fetchByUser(userId: number, cursor?: number, organizationId?: number) {
+    async fetchByUser(args: NotificationsFetchArgs) {
+        if (args.goalIds?.length === 0) return [];
         const limit = 30;
-        const conditions = [eq(NotificationsSchema.userId, userId)];
-        if (cursor) {
-            conditions.push(lt(NotificationsSchema.id, cursor));
+        const conditions = [eq(NotificationsSchema.userId, args.userId)];
+        if (args.cursor) {
+            conditions.push(lt(NotificationsSchema.id, args.cursor));
         }
-        if (organizationId) {
-            conditions.push(
-                inArray(
-                    NotificationsSchema.taskId,
-                    this.db.dbDrizzle
-                        .select({ id: TasksSchema.id })
-                        .from(TasksSchema)
-                        .innerJoin(GoalsSchema, eq(TasksSchema.goalId, GoalsSchema.id))
-                        .where(eq(GoalsSchema.organizationId, organizationId))
-                )
-            );
+        if (args.organizationId) {
+            conditions.push(this.inOrganization(args.organizationId));
+        }
+        if (args.goalIds) {
+            conditions.push(this.inGoals(args.goalIds));
         }
         const result = await callWithCatch(() =>
             this.db.dbDrizzle.select({
@@ -89,14 +90,19 @@ export class NotificationsRepository {
         return rows[0]?.slug ?? null;
     }
 
-    async markRead(notificationId: number, userId: number): Promise<boolean> {
+    async markRead(args: NotificationMarkReadArgs): Promise<boolean> {
+        if (args.goalIds?.length === 0) return false;
+        const conditions = [
+            eq(NotificationsSchema.id, args.notificationId),
+            eq(NotificationsSchema.userId, args.userId),
+        ];
+        if (args.goalIds) {
+            conditions.push(this.inGoals(args.goalIds));
+        }
         const result = await callWithCatch(() =>
             this.db.dbDrizzle.update(NotificationsSchema)
                 .set({ read: true })
-                .where(and(
-                    eq(NotificationsSchema.id, notificationId),
-                    eq(NotificationsSchema.userId, userId),
-                ))
+                .where(and(...conditions))
         );
         return !!result;
     }
@@ -120,22 +126,17 @@ export class NotificationsRepository {
         return !!result;
     }
 
-    async markAllRead(userId: number, organizationId?: number): Promise<boolean> {
+    async markAllRead(args: NotificationMarkAllReadArgs): Promise<boolean> {
+        if (args.goalIds?.length === 0) return false;
         const conditions = [
-            eq(NotificationsSchema.userId, userId),
+            eq(NotificationsSchema.userId, args.userId),
             eq(NotificationsSchema.read, false),
         ];
-        if (organizationId) {
-            conditions.push(
-                inArray(
-                    NotificationsSchema.taskId,
-                    this.db.dbDrizzle
-                        .select({ id: TasksSchema.id })
-                        .from(TasksSchema)
-                        .innerJoin(GoalsSchema, eq(TasksSchema.goalId, GoalsSchema.id))
-                        .where(eq(GoalsSchema.organizationId, organizationId))
-                )
-            );
+        if (args.organizationId) {
+            conditions.push(this.inOrganization(args.organizationId));
+        }
+        if (args.goalIds) {
+            conditions.push(this.inGoals(args.goalIds));
         }
         const result = await callWithCatch(() =>
             this.db.dbDrizzle.update(NotificationsSchema)
@@ -143,5 +144,26 @@ export class NotificationsRepository {
                 .where(and(...conditions))
         );
         return !!result;
+    }
+
+    private inOrganization(organizationId: number) {
+        return inArray(
+            NotificationsSchema.taskId,
+            this.db.dbDrizzle
+                .select({ id: TasksSchema.id })
+                .from(TasksSchema)
+                .innerJoin(GoalsSchema, eq(TasksSchema.goalId, GoalsSchema.id))
+                .where(eq(GoalsSchema.organizationId, organizationId))
+        );
+    }
+
+    private inGoals(goalIds: number[]) {
+        return inArray(
+            NotificationsSchema.taskId,
+            this.db.dbDrizzle
+                .select({ id: TasksSchema.id })
+                .from(TasksSchema)
+                .where(inArray(TasksSchema.goalId, goalIds))
+        );
     }
 }

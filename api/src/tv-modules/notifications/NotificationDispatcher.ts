@@ -5,14 +5,14 @@ import { eventBus, type AppEvents } from '../../core/EventBus';
 import { getJobQueue } from '../../core/JobQueue';
 import { Database } from '../../modules/db';
 import { $logger } from '../../modules/logget';
-import { getNotificationService } from './NotificationService';
+import { NotificationContentAudience } from './NotificationContentAudience';
 import { NotificationMessages } from './NotificationMessages';
 import { NotificationsRepository } from './repositories/NotificationsRepository';
 import { DeviceTokensRepository } from './repositories/DeviceTokensRepository';
 import { DeadlineScheduler } from './schedulers/DeadlineScheduler';
 import { NotificationEmailWorker } from './schedulers/NotificationEmailWorker';
 import { RecurrenceRepository } from '../recurrence/RecurrenceRepository';
-import { NotificationType } from './types';
+import { NotificationType, type DeadlineRecipient } from './types';
 import { parseUtcTime } from './utils';
 import type { Dispatcher } from '../../core/Dispatcher';
 
@@ -125,67 +125,66 @@ export class NotificationDispatcher implements Dispatcher {
 
         const authUsers = alias(UsersSchema, 'auth_users');
         const authUserRows = await db.dbDrizzle
-            .select({ userId: authUsers.id })
+            .select({ userId: authUsers.id, email: authUsers.email })
             .from(CollaborationUsersSchema)
             .innerJoin(authUsers, eq(CollaborationUsersSchema.email, authUsers.email))
             .where(inArray(CollaborationUsersSchema.id, data.userIds));
 
-        const recipientIds = authUserRows
-            .map((r) => r.userId)
-            .filter((id) => id !== data.initiatorId);
+        const recipients = authUserRows.filter((r) => r.userId !== data.initiatorId);
 
-        if (recipientIds.length === 0) return;
+        if (recipients.length === 0) return;
 
-        await this.handleAssignNotification(data, task[0], recipientIds);
-        await this.handleExpiredDeadlineNotification(data, task[0], recipientIds);
+        await this.handleAssignNotification(data, task[0], recipients);
+        await this.handleExpiredDeadlineNotification(data, task[0], recipients);
     }
 
     private async handleAssignNotification(
         data: AppEvents['task.assigneesChanged'],
         task: typeof TasksSchema.$inferSelect,
-        recipientIds: number[],
+        recipients: DeadlineRecipient[],
     ): Promise<void> {
         const initiatorName = await this.resolveUserName(data.initiatorId);
-        const message = NotificationMessages.assign(task.description, initiatorName);
         const organizationId = await this.resolveOrganizationId(task.goalId);
 
-        $logger.info(`[NotificationDispatcher] Assign notification for task=${data.taskId}, recipients=[${recipientIds.join(',')}]`);
-
-        await getNotificationService().notifyMany(
-            recipientIds,
-            NotificationType.ASSIGN,
-            message,
-            { goalId: task.goalId, goalListId: task.goalListId, organizationId },
-            data.taskId,
-        );
+        const { canWatch, cannotWatch } = await NotificationContentAudience.notify({
+            goalId: task.goalId,
+            taskId: data.taskId,
+            recipients,
+            type: NotificationType.ASSIGN,
+            description: task.description,
+            buildMessage: (description) => NotificationMessages.assign(description, initiatorName),
+            meta: { goalId: task.goalId, goalListId: task.goalListId, organizationId },
+        });
+        $logger.info(`[NotificationDispatcher] Assign notification for task=${data.taskId}, content=[${canWatch.join(',')}] generic=[${cannotWatch.join(',')}]`);
     }
 
     private async handleExpiredDeadlineNotification(
         data: AppEvents['task.assigneesChanged'],
         task: typeof TasksSchema.$inferSelect,
-        recipientIds: number[],
+        recipients: DeadlineRecipient[],
     ): Promise<void> {
-        if (!task.endDate) return;
+        const endDate = task.endDate;
+        if (!endDate) return;
 
         const isExpired = task.endTime
-            ? (parseUtcTime(task.endDate, task.endTime) ?? new Date()) <= new Date()
-            : new Date(`${task.endDate}T00:00:00Z`) <= new Date();
+            ? (parseUtcTime(endDate, task.endTime) ?? new Date()) <= new Date()
+            : new Date(`${endDate}T00:00:00Z`) <= new Date();
 
         if (!isExpired) return;
 
         const tz = task.owner ? await this.deviceTokensRepo.getTimezoneByUserId(task.owner) : 'UTC';
-        const message = NotificationMessages.deadline(task.description, task.endDate, task.endTime, tz);
         const organizationId = await this.resolveOrganizationId(task.goalId);
 
-        $logger.info(`[NotificationDispatcher] Expired deadline notification for task=${data.taskId}, recipients=[${recipientIds.join(',')}]`);
-
-        await getNotificationService().notifyMany(
-            recipientIds,
-            NotificationType.DEADLINE,
-            message,
-            { goalId: task.goalId, goalListId: task.goalListId, organizationId },
-            data.taskId,
-        );
+        const { canWatch, cannotWatch } = await NotificationContentAudience.notify({
+            goalId: task.goalId,
+            taskId: data.taskId,
+            recipients,
+            type: NotificationType.DEADLINE,
+            description: task.description,
+            buildMessage: (description) => NotificationMessages.deadline(description, endDate, task.endTime, tz),
+            meta: { goalId: task.goalId, goalListId: task.goalListId, organizationId },
+        });
+        $logger.info(`[NotificationDispatcher] Expired deadline notification for task=${data.taskId}, content=[${canWatch.join(',')}] generic=[${cannotWatch.join(',')}]`);
     }
 
     private async onTaskDeleted(data: AppEvents['task.deleted']): Promise<void> {
