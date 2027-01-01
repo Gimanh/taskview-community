@@ -8,8 +8,8 @@ describe('RateLimitConfigReader', () => {
 
         expect(config).toEqual({
             mode: 'enforce',
-            limits: { ip: 6000, anonymous: 300, user: 1200, token: 600, feed: 30 },
-            windowSeconds: 60,
+            limits: { ip: 6000, anonymous: 300, user: 1200, token: 600, feed: 30, email: 10 },
+            windows: { ip: 60, anonymous: 60, user: 60, token: 60, feed: 60, email: 3600 },
             keyPrefix: 'tv:rl',
             workers: 2,
             redisUrl: null,
@@ -23,12 +23,13 @@ describe('RateLimitConfigReader', () => {
             RATE_LIMIT_ANONYMOUS_PER_MINUTE: '10',
             RATE_LIMIT_USER_PER_MINUTE: '50',
             RATE_LIMIT_TOKEN_PER_MINUTE: '20',
+            RATE_LIMIT_EMAIL_PER_HOUR: '3',
             RATE_LIMIT_KEY_PREFIX: 'custom',
             REDIS_URL: ' redis://redis:6379 ',
         });
 
         expect(config.mode).toBe('report');
-        expect(config.limits).toEqual({ ip: 100, anonymous: 10, user: 50, token: 20, feed: 30 });
+        expect(config.limits).toEqual({ ip: 100, anonymous: 10, user: 50, token: 20, feed: 30, email: 3 });
         expect(config.keyPrefix).toBe('custom');
         expect(config.redisUrl).toBe('redis://redis:6379');
     });
@@ -38,6 +39,7 @@ describe('RateLimitConfigReader', () => {
         ['RATE_LIMIT_USER_PER_MINUTE', '0'],
         ['RATE_LIMIT_USER_PER_MINUTE', '-5'],
         ['RATE_LIMIT_TOKEN_PER_MINUTE', '1.5'],
+        ['RATE_LIMIT_EMAIL_PER_HOUR', '0'],
         ['RATE_LIMIT_ANONYMOUS_PER_MINUTE', 'many'],
         ['RATE_LIMIT_IP_PER_MINUTE', '10k'],
         ['RATE_LIMIT_FEED_PER_MINUTE', '0'],

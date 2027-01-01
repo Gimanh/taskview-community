@@ -89,7 +89,8 @@ test.describe('Calendar', () => {
     const subtask = `Subtask ${Date.now()}`
     const subtaskId = await createTaskViaApi(page, { goalId: projectId, description: subtask, parentId, startDate: format(new Date(), 'yyyy-MM-dd') })
 
-    await openCalendar(page, projectId)
+    // the parent is written under the title in the week and list views only; the view picked last may be another
+    await openCalendar(page, projectId, '?view=week')
 
     const card = page.getByTestId(`calendar-task-${subtaskId}`)
     await expect(card).toBeVisible()

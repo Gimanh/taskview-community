@@ -1,11 +1,12 @@
 import type { RateLimiter } from '../RateLimiter';
-import type { RateLimitMode } from '../rate-limit.types';
+import type { RateLimitMode, RateLimitScope } from '../rate-limit.types';
 
 export type RateLimiterSpecWorkerArgs = {
     limit?: number;
     mode?: RateLimitMode;
     workers?: number;
     windowSeconds?: number;
+    windowsOfScopes?: Partial<Record<RateLimitScope, number>>;
     /** false: a worker started without REDIS_URL */
     withRedis?: boolean;
     /** a Redis address nothing listens on */

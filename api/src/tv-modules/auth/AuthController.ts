@@ -14,6 +14,7 @@ import {
     type PasswordChangeConfirmationMode,
     ConfirmEmailReqDataSchema,
     RefreshTokenSchema,
+    RegistrationSchema,
     RemindPasswordSchema,
     type UserDbRecord,
     type UserJwtPayload,
@@ -539,12 +540,17 @@ export default class AuthController {
     };
 
     registration = async (req: Request, res: Response) => {
-        let { email, password, passwordRepeat, login = this.makeidLogin(7).toLocaleLowerCase() } = req.body;
+        const data = RegistrationSchema.safeParse(req.body);
+        if (!data.success) {
+            return res.status(400).end();
+        }
+        let { email, password } = data.data;
+        const { passwordRepeat, login = this.makeidLogin(7).toLowerCase() } = data.data;
         if (password !== passwordRepeat) {
             return res.status(400).end();
         }
 
-        email = (email as string).toLowerCase();
+        email = email.toLowerCase();
         if (!isEmail(email)) {
             return res.status(400).end();
         }
@@ -588,7 +594,7 @@ export default class AuthController {
             emailTemplate = EnEmailTemplate;
         }
 
-        const confirmUrl = `${process.env.APP_URL}/module/auth/confirm/email/${confirmEmailCode}/login/${login}`;
+        const confirmUrl = `${process.env.APP_URL}/module/auth/confirm/email/${confirmEmailCode}/login/${encodeURIComponent(login)}`;
 
         if (emailTemplate) {
             confirmEmailBody = emailTemplate.replace('{link}', confirmUrl);
@@ -675,7 +681,7 @@ export default class AuthController {
             return respond();
         }
 
-        const remindPasswordUrl = `${process.env.APP_URL}/login/?resetCode=${code}&login=${userData.login}`;
+        const remindPasswordUrl = `${process.env.APP_URL}/login/?resetCode=${code}&login=${encodeURIComponent(userData.login)}`;
         const remindPasswordBody = `<html>
                                     <body>
                                         <p><a href="${remindPasswordUrl}"> Reset password link! </a></p>

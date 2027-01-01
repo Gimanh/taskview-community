@@ -10,7 +10,6 @@ function request(args: RateLimitRulesSpecRequest): Request {
         body: args.body,
         ip: args.ip === null ? undefined : (args.ip ?? '203.0.113.7'),
         socket: { remoteAddress: args.socketAddress === null ? undefined : (args.socketAddress ?? '203.0.113.7') },
-        rateLimitCaller: args.namedByEdition,
         appUser:
             args.identified === false
                 ? undefined
@@ -117,14 +116,6 @@ describe('RateLimitRules', () => {
     });
 
     describe('who a request counts against', () => {
-        it('is the caller an edition identified by a session of its own, when the app itself knows none', () => {
-            const customer = { scope: 'user', key: 'portal:9' } as const;
-
-            expect(RateLimitRules.callerOf(request({ namedByEdition: customer }))).toEqual(customer);
-            expect(RateLimitRules.callerOf(request({ namedByEdition: customer, userId: 5, sessionActive: true }))).toEqual({ scope: 'user', key: '5' });
-            expect(RateLimitRules.callerOf(request({ namedByEdition: customer, tokenId: 17 }))).toEqual({ scope: 'token', key: '17' });
-        });
-
         it('is the address when the caller was not identified at all', () => {
             expect(RateLimitRules.callerOf(request({ ip: '198.51.100.3', identified: false }))).toEqual({ scope: 'anonymous', key: '198.51.100.3' });
         });

@@ -4,7 +4,8 @@ import { RateLimitConfigReader } from '../core/rate-limit/RateLimitConfig';
 import { RateLimiter } from '../core/rate-limit/RateLimiter';
 import { RateLimitRules } from '../core/rate-limit/RateLimitRules';
 import { RATE_LIMIT_SCOPE_HEADER } from '../core/rate-limit/rate-limit.config';
-import type { RateLimitCheckArgs, RateLimitHeadersArgs, RateLimitRejectionArgs } from '../core/rate-limit/rate-limit.types';
+import { RateLimitRoutes } from '../core/rate-limit/RateLimitRoutes';
+import type { RateLimitCaller, RateLimitCheckArgs, RateLimitHeadersArgs, RateLimitRejectionArgs } from '../core/rate-limit/rate-limit.types';
 import { $logger } from '../modules/logget';
 
 export class RateLimitMiddleware {
@@ -30,16 +31,29 @@ export class RateLimitMiddleware {
         return next();
     };
 
-    byCaller: RequestHandler = async (req: Request, res: Response, next: NextFunction) => {
+    /** After the caller is identified: the caller, the owner of an API token and the limits of the route */
+    byRequest: RequestHandler = async (req: Request, res: Response, next: NextFunction) => {
         if (!this.limiter.enabled) return next();
 
-        const caller = RateLimitRules.callerOf(req);
-        if (caller.scope === 'anonymous' && RateLimitRules.hasOwnAuth(req)) return next();
+        let caller = RateLimitRules.callerOf(req);
+        const also: RateLimitCaller[] = [];
+        for (const rule of RateLimitRoutes.matching(req)) {
+            const key = await rule.keyOf({ req, res });
+            if (key === null) continue;
+            if (rule.counts === 'also') also.push({ scope: rule.scope, key });
+            else if (caller.scope === 'anonymous') caller = { scope: rule.scope, key };
+        }
 
         const cost = RateLimitRules.costOf(req);
-        if (await this.refused({ caller, cost, req, res })) return;
+        const counted = caller.scope === 'anonymous' && RateLimitRules.hasOwnAuth(req) ? [] : [caller];
         const owner = RateLimitRules.tokenOwnerOf(req);
-        if (owner && (await this.refused({ caller: owner, cost, req, res }))) return;
+        if (owner) counted.push(owner);
+        for (const counter of counted) {
+            if (await this.refused({ caller: counter, cost, req, res })) return;
+        }
+        for (const counter of also) {
+            if (await this.refused({ caller: counter, cost: 1, req, res })) return;
+        }
         return next();
     };
 

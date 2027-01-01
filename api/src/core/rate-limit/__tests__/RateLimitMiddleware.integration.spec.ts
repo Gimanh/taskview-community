@@ -13,6 +13,7 @@ import type {
     RateLimitHttpSpecGetArgs,
     RateLimitHttpSpecHeaders,
     RateLimitHttpSpecRepeatArgs,
+    RateLimitHttpSpecSendEmailArgs,
 } from './RateLimitMiddleware.integration.spec.types';
 
 // The limits as a caller of the API meets them. Two apps on one Redis stand for two PM2 workers of one
@@ -31,8 +32,9 @@ const ONE_PROXY = 1861;
 const INTERCEPTED_PATH = '/scim/v2/Users';
 const PASSWORD = 'user1!#Q';
 const RUN = `tv:rl:http:${Date.now()}`;
-const LIMITS = { user: 12, token: 4, anonymous: 8, ip: 40 };
+const LIMITS = { user: 12, token: 4, anonymous: 8, ip: 40, email: 3 };
 const ORIGIN = 'https://app.taskview.tech';
+const EMAIL_PATHS = ['/module/auth/registration', '/module/auth/send-login-code', '/module/auth/email/recovery'];
 
 const api = axios.create({ validateStatus: () => true });
 const servers: http.Server[] = [];
@@ -91,6 +93,7 @@ describe('API rate limits over HTTP (integration)', () => {
         vi.stubEnv('RATE_LIMIT_TOKEN_PER_MINUTE', String(LIMITS.token));
         vi.stubEnv('RATE_LIMIT_ANONYMOUS_PER_MINUTE', String(LIMITS.anonymous));
         vi.stubEnv('RATE_LIMIT_IP_PER_MINUTE', String(LIMITS.ip));
+        vi.stubEnv('RATE_LIMIT_EMAIL_PER_HOUR', String(LIMITS.email));
 
         vi.stubEnv('RATE_LIMIT_MODE', 'enforce');
         vi.stubEnv('RATE_LIMIT_KEY_PREFIX', RUN);
@@ -516,6 +519,56 @@ describe('API rate limits over HTTP (integration)', () => {
             expect(statuses.filter((status) => status === 429)).toHaveLength(5);
             expect(reachedByFlood).toBe(LIMITS.ip);
             expect(intercepted).toBe(LIMITS.ip);
+        });
+    });
+
+    // last in the file: the first request a worker makes may find its Redis connection not ready yet and count in memory
+    describe('requests that send an email to the address they name', () => {
+        const sendEmail = (args: RateLimitHttpSpecSendEmailArgs) => {
+            const email = `${Date.now()}-${emails.length}-rate-limit-mail@mail.dest`;
+            emails.push(email);
+            const body = args.path === '/module/auth/registration' ? { email, password: PASSWORD, passwordRepeat: PASSWORD } : { email };
+            return api.post(`http://localhost:${args.port ?? WORKER_A}${args.path}`, body, { headers: args.headers });
+        };
+
+        it('refuses them for an hour once an address sent the limit, whichever of them it used and on any worker', async () => {
+            const headers = from();
+
+            expect((await sendEmail({ path: '/module/auth/registration', headers })).status).toBe(200);
+            expect((await sendEmail({ path: '/module/auth/send-login-code', headers, port: WORKER_B })).status).toBe(200);
+            expect((await sendEmail({ path: '/module/auth/email/recovery', headers })).status).toBe(200);
+
+            for (const path of EMAIL_PATHS) {
+                const refused = await sendEmail({ path, headers, port: WORKER_B });
+                expect(refused.status).toBe(429);
+                expect(refused.headers['ratelimit-scope']).toBe('email');
+                expect(Number(refused.headers['retry-after'])).toBeGreaterThan(3000);
+            }
+        });
+
+        it('does not count them against another address', async () => {
+            const greedy = from();
+            for (let index = 0; index < LIMITS.email; index++) await sendEmail({ path: '/module/auth/send-login-code', headers: greedy });
+            expect((await sendEmail({ path: '/module/auth/send-login-code', headers: greedy })).status).toBe(429);
+
+            expect((await sendEmail({ path: '/module/auth/send-login-code', headers: from() })).status).toBe(200);
+        });
+
+        it('leaves the other requests of the address alone', async () => {
+            const headers = from();
+            for (let index = 0; index <= LIMITS.email; index++) await sendEmail({ path: '/module/auth/send-login-code', headers });
+
+            expect((await api.get(`http://localhost:${WORKER_A}/module/auth/login-options`, { headers })).status).toBe(200);
+        });
+
+        it('only logs them in report mode', async () => {
+            const headers = from();
+            const statuses: number[] = [];
+            for (let index = 0; index <= LIMITS.email; index++) {
+                statuses.push((await sendEmail({ path: '/module/auth/send-login-code', headers, port: REPORT_ONLY })).status);
+            }
+
+            expect(statuses).toEqual(Array(LIMITS.email + 1).fill(200));
         });
     });
 });

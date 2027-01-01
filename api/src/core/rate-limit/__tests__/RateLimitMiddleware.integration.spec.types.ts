@@ -15,3 +15,9 @@ export type RateLimitHttpSpecGetArgs = {
 export type RateLimitHttpSpecRepeatArgs = RateLimitHttpSpecGetArgs & {
     times: number;
 };
+
+export type RateLimitHttpSpecSendEmailArgs = {
+    path: string;
+    headers: RateLimitHttpSpecHeaders;
+    port?: number;
+};

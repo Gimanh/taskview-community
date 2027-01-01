@@ -5,8 +5,8 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { $logger } from '../../../modules/logget';
 import { RateLimiter } from '../RateLimiter';
 import type { RedisClient } from '../../RedisClient.types';
-import type { RateLimitConfig } from '../rate-limit.types';
-import { RATE_LIMIT_REDIS_RETRY_AFTER_MS, RATE_LIMIT_REDIS_TIMEOUT_MS } from '../rate-limit.config';
+import type { RateLimitConfig, RateLimitScope } from '../rate-limit.types';
+import { RATE_LIMIT_REDIS_RETRY_AFTER_MS, RATE_LIMIT_REDIS_TIMEOUT_MS, RATE_LIMIT_SCOPES } from '../rate-limit.config';
 import type {
     RateLimiterSpecApplication,
     RateLimiterSpecFrozenRedis,
@@ -39,14 +39,18 @@ async function ready(redis: RedisClient): Promise<RedisClient> {
     return redis;
 }
 
+function everyScope(value: number): Record<RateLimitScope, number> {
+    return Object.fromEntries(RATE_LIMIT_SCOPES.map((scope) => [scope, value])) as Record<RateLimitScope, number>;
+}
+
 function application(): RateLimiterSpecApplication {
     const keyPrefix = `${RUN}:${group++}`;
     const worker = async (args: RateLimiterSpecWorkerArgs = {}): Promise<RateLimiter> => {
         const limit = args.limit ?? 10;
         const config: RateLimitConfig = {
             mode: args.mode ?? 'enforce',
-            limits: { ip: limit, anonymous: limit, user: limit, token: limit, feed: limit },
-            windowSeconds: args.windowSeconds ?? 60,
+            limits: everyScope(limit),
+            windows: { ...everyScope(args.windowSeconds ?? 60), ...args.windowsOfScopes },
             keyPrefix,
             workers: args.workers ?? 2,
             redisUrl: args.withRedis === false ? null : REDIS_URL,
@@ -186,6 +190,19 @@ describe('RateLimiter (integration)', () => {
             expect(await hit(worker, { key: 'alice', times: 1 })).toEqual([true]);
         });
 
+        it.each([true, false])('keeps a scope with a window of its own counting after the common window ends (Redis: %s)', async (withRedis) => {
+            const worker = await application()({ withRedis, limit: 2, workers: 1, windowSeconds: 1, windowsOfScopes: { email: 3600 } });
+            const take = async (scope: 'anonymous' | 'email') => (await worker.consume({ scope, key: '198.51.100.7', cost: 1 })).allowed;
+            expect([await take('anonymous'), await take('anonymous'), await take('anonymous')]).toEqual([true, true, false]);
+            expect([await take('email'), await take('email'), await take('email')]).toEqual([true, true, false]);
+
+            await new Promise((resolve) => setTimeout(resolve, 1200));
+
+            expect(await take('anonymous')).toBe(true);
+            expect(await take('email')).toBe(false);
+            expect((await worker.consume({ scope: 'email', key: '198.51.100.7', cost: 1 })).resetSeconds).toBeGreaterThan(3500);
+        });
+
         it('keeps counting over the limit in report mode, so that nothing is refused from memory', async () => {
             const worker = application();
             const [first, second] = [await worker({ limit: 2, mode: 'report' }), await worker({ limit: 2, mode: 'report' })];
@@ -262,8 +279,8 @@ describe('RateLimiter (integration)', () => {
             const redis = await ready(connect(REDIS_URL));
             const config: RateLimitConfig = {
                 mode: 'enforce',
-                limits: { ip: 10, anonymous: 10, user: 10, token: 10, feed: 10 },
-                windowSeconds: 60,
+                limits: everyScope(10),
+                windows: everyScope(60),
                 keyPrefix: `${RUN}:lost`,
                 workers: 2,
                 redisUrl: REDIS_URL,
@@ -290,8 +307,8 @@ describe('RateLimiter (integration)', () => {
             const redis = connect(`redis://127.0.0.1:${port}`);
             const config: RateLimitConfig = {
                 mode: 'enforce',
-                limits: { ip: 10, anonymous: 10, user: 10, token: 10, feed: 10 },
-                windowSeconds: 60,
+                limits: everyScope(10),
+                windows: everyScope(60),
                 keyPrefix: `${RUN}:late`,
                 workers: 2,
                 redisUrl: REDIS_URL,

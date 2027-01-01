@@ -128,6 +128,18 @@ export type ConfirmPasswordlessSignInArgs = {
     passwordHash: string;
 };
 
+// A login ends up in the links of confirmation and password reset emails
+const LOGIN_PATTERN = /^[a-zA-Z0-9._-]+$/;
+
+export const RegistrationSchema = z.object({
+    email: z.string().max(255),
+    password: z.string().min(6).max(128),
+    passwordRepeat: z.string().max(128),
+    login: z.string().min(3).max(50).regex(LOGIN_PATTERN).toLowerCase().optional(),
+});
+
+export type Registration = z.infer<typeof RegistrationSchema>;
+
 export const RemindPasswordSchema = z.object({
     email: z.string(),
 });
@@ -181,7 +193,7 @@ export type LoginMethod = 'magic-link' | 'password' | 'sso' | 'social';
 export const ChangeDefaultUserCredentialsSchema = z
     .object({
         currentPassword: z.string().min(1).max(128),
-        login: z.string().min(3).max(64).regex(/^[a-zA-Z0-9._-]+$/).toLowerCase(),
+        login: z.string().min(3).max(64).regex(LOGIN_PATTERN).toLowerCase(),
         email: z.string().email().max(255).toLowerCase(),
         password: z.string().min(6).max(128),
         passwordRepeat: z.string().max(128),

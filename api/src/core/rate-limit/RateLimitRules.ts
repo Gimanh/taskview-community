@@ -32,8 +32,6 @@ export class RateLimitRules {
         const userId = user?.getUserData()?.id;
         if (userId !== undefined && user?.getHasActiveToken()) return { scope: 'user', key: String(userId) };
 
-        if (req.rateLimitCaller) return req.rateLimitCaller;
-
         return { scope: 'anonymous', key: RateLimitRules.addressOf(req) };
     }
 

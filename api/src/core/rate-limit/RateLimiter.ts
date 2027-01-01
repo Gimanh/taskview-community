@@ -57,7 +57,7 @@ export class RateLimiter {
             // never block a request because the counter itself failed
             $logger.error(failure, `[rate-limit] counter failed for ${args.scope}`);
             const limit = this.config.limits[args.scope];
-            return { allowed: true, limit, remaining: limit, resetSeconds: this.config.windowSeconds, firstOverLimit: false };
+            return { allowed: true, limit, remaining: limit, resetSeconds: this.windowOf(args.scope), firstOverLimit: false };
         }
     }
 
@@ -157,6 +157,10 @@ export class RateLimiter {
         return true;
     }
 
+    private windowOf(scope: RateLimitScope): number {
+        return this.config.windows[scope];
+    }
+
     private perScope(build: (scope: RateLimitScope) => RateLimitCounter): Record<RateLimitScope, RateLimitCounter> {
         return Object.fromEntries(RATE_LIMIT_SCOPES.map((scope) => [scope, build(scope)])) as Record<RateLimitScope, RateLimitCounter>;
     }
@@ -165,7 +169,7 @@ export class RateLimiter {
         const limit = Math.max(1, Math.ceil(this.config.limits[scope] / this.config.workers));
         return {
             limit,
-            limiter: new RateLimiterMemory({ points: limit, duration: this.config.windowSeconds, keyPrefix: `${this.config.keyPrefix}:${scope}` }),
+            limiter: new RateLimiterMemory({ points: limit, duration: this.windowOf(scope), keyPrefix: `${this.config.keyPrefix}:${scope}` }),
         };
     }
 
@@ -178,7 +182,7 @@ export class RateLimiter {
                 storeClient: args.redis,
                 useRedisPackage: true,
                 points: limit,
-                duration: config.windowSeconds,
+                duration: this.windowOf(args.scope),
                 keyPrefix: `${config.keyPrefix}:${args.scope}`,
                 rejectIfRedisNotReady: true,
                 // a key that is over its limit is refused from memory until its window ends, without asking Redis again;

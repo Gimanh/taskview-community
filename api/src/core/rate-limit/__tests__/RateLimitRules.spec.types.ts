@@ -1,5 +1,3 @@
-import type { RateLimitCaller } from '../rate-limit.types';
-
 export type RateLimitRulesSpecRequest = {
     method?: string;
     path?: string;
@@ -12,6 +10,4 @@ export type RateLimitRulesSpecRequest = {
     tokenId?: number;
     userId?: number;
     sessionActive?: boolean;
-    /** a caller an edition identified by a session of its own */
-    namedByEdition?: RateLimitCaller;
 };

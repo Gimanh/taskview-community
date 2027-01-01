@@ -1,26 +1,30 @@
 import type { Request, Response } from 'express';
 import type { RedisClient } from '../RedisClient.types';
 import type { RateLimiterAbstract, RateLimiterRes } from 'rate-limiter-flexible';
+import type { RATE_LIMITS } from './rate-limit.config';
 
 export type RateLimitMode = 'enforce' | 'report' | 'off';
 
-/** ip: every request before authentication; the others: who the request turned out to be from, feed: a calendar subscription link */
-export type RateLimitScope = 'ip' | 'anonymous' | 'user' | 'token' | 'feed';
+/** One limit: the variable that sets it, its value when the variable is not set and its window */
+export type RateLimitDefinition = {
+    env: string;
+    fallback: number;
+    windowSeconds: number;
+    /** whom it counts, for the line the API logs on start */
+    counts: string;
+};
+
+export type RateLimitScope = keyof typeof RATE_LIMITS;
 
 export type RateLimitConfig = {
     mode: RateLimitMode;
     /** requests (points) per window for one key of the scope */
     limits: Record<RateLimitScope, number>;
-    windowSeconds: number;
+    windows: Record<RateLimitScope, number>;
     keyPrefix: string;
     /** API worker processes; a limit kept in process memory is divided between them */
     workers: number;
     redisUrl: string | null;
-};
-
-export type RateLimitEnvNumber = {
-    name: string;
-    fallback: number;
 };
 
 export type RateLimiterArgs = {
@@ -48,6 +52,28 @@ export type RateLimitDecision = {
 export type RateLimitCaller = {
     scope: Exclude<RateLimitScope, 'ip'>;
     key: string;
+};
+
+export type RateLimitRouteKeyArgs = {
+    req: Request;
+    res: Response;
+};
+
+/**
+ * A limit of some routes. instead: the request counts against this key rather than against its address, for a caller
+ * the app itself does not know (a calendar link, a portal customer); also: it counts against this key as well
+ */
+export type RateLimitRouteRule = {
+    /** every method when not given */
+    methods?: readonly string[];
+    /** paths that match exactly */
+    paths?: readonly string[];
+    /** every path below it */
+    prefix?: string;
+    scope: Exclude<RateLimitScope, 'ip'>;
+    counts: 'instead' | 'also';
+    /** null: the rule does not apply to this request */
+    keyOf: (args: RateLimitRouteKeyArgs) => string | null | Promise<string | null>;
 };
 
 export type RateLimitCheckArgs = {
@@ -78,7 +104,7 @@ export type RateLimitHeadersArgs = {
 
 export type RateLimitEnvReadArgs = {
     env: NodeJS.ProcessEnv;
-    limit: RateLimitEnvNumber;
+    limit: RateLimitDefinition;
 };
 
 export type RateLimitSharedBuildArgs = {

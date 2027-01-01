@@ -104,10 +104,9 @@ describe('Comment queues on the real job queue', () => {
             patches.push((body as { body: string }).body);
             return { id: 556 };
         });
-        await Promise.all([
-            api.patch(`/module/comments/${id}`, { body: '<p>v2</p>' }, fx.owner),
-            api.patch(`/module/comments/${id}`, { body: '<p>v3 latest</p>' }, fx.owner),
-        ]);
+        // one right after the other: sent at once, either could be stored last
+        await api.patch(`/module/comments/${id}`, { body: '<p>v2</p>' }, fx.owner);
+        await api.patch(`/module/comments/${id}`, { body: '<p>v3 latest</p>' }, fx.owner);
         await vi.waitFor(async () => expect((await commentRow(id)).outbound_posted_version).toBe(2), { timeout: 10000, interval: 250 });
         await new Promise((resolve) => setTimeout(resolve, 3000));
         expect(patches).toHaveLength(1);

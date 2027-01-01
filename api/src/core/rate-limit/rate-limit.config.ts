@@ -1,9 +1,20 @@
 import { TASK_BULK_MAX_TASKS } from '../../tv-modules/tasks/task-bulk.types';
-import type { RateLimitCostRule, RateLimitEnvNumber, RateLimitMode, RateLimitScope } from './rate-limit.types';
+import type { RateLimitCostRule, RateLimitDefinition, RateLimitMode, RateLimitScope } from './rate-limit.types';
 
 export const RATE_LIMIT_MODES: readonly RateLimitMode[] = ['enforce', 'report', 'off'];
-export const RATE_LIMIT_SCOPES: readonly RateLimitScope[] = ['ip', 'anonymous', 'user', 'token', 'feed'];
-export const RATE_LIMIT_WINDOW_SECONDS = 60;
+
+// Every limit there is. ip: every request before authentication; anonymous, user, token: who the request turned out
+// to be from; the others: the routes of RATE_LIMIT_ROUTE_RULES
+export const RATE_LIMITS = {
+    ip: { env: 'RATE_LIMIT_IP_PER_MINUTE', fallback: 6000, windowSeconds: 60, counts: 'per IP in total' },
+    anonymous: { env: 'RATE_LIMIT_ANONYMOUS_PER_MINUTE', fallback: 300, windowSeconds: 60, counts: 'per IP without a session' },
+    user: { env: 'RATE_LIMIT_USER_PER_MINUTE', fallback: 1200, windowSeconds: 60, counts: 'per user' },
+    token: { env: 'RATE_LIMIT_TOKEN_PER_MINUTE', fallback: 600, windowSeconds: 60, counts: 'per API token' },
+    feed: { env: 'RATE_LIMIT_FEED_PER_MINUTE', fallback: 30, windowSeconds: 60, counts: 'per calendar subscription link' },
+    email: { env: 'RATE_LIMIT_EMAIL_PER_HOUR', fallback: 10, windowSeconds: 3600, counts: 'emails per IP without a session' },
+} as const satisfies Record<string, RateLimitDefinition>;
+
+export const RATE_LIMIT_SCOPES = Object.keys(RATE_LIMITS) as RateLimitScope[];
 // Other endpoints answer 429 with a meaning of their own (sign-in lockout, comment limit); this header on a refusal
 // tells the client that it is the request limit, and which one.
 export const RATE_LIMIT_SCOPE_HEADER = 'RateLimit-Scope';
@@ -16,14 +27,6 @@ export const RATE_LIMIT_REDIS_ERROR_LOG_INTERVAL_MS = 60_000;
 export const RATE_LIMIT_REDIS_PROTOCOLS: readonly string[] = ['redis:', 'rediss:'];
 export const REDIS_RECONNECT_STEP_MS = 200;
 export const REDIS_RECONNECT_MAX_DELAY_MS = 5000;
-
-export const RATE_LIMIT_ENV_LIMITS = {
-    ip: { name: 'RATE_LIMIT_IP_PER_MINUTE', fallback: 6000 },
-    anonymous: { name: 'RATE_LIMIT_ANONYMOUS_PER_MINUTE', fallback: 300 },
-    user: { name: 'RATE_LIMIT_USER_PER_MINUTE', fallback: 1200 },
-    token: { name: 'RATE_LIMIT_TOKEN_PER_MINUTE', fallback: 600 },
-    feed: { name: 'RATE_LIMIT_FEED_PER_MINUTE', fallback: 30 },
-} as const satisfies Record<string, RateLimitEnvNumber>;
 
 export const RATE_LIMIT_TASKS_PER_POINT = 10;
 

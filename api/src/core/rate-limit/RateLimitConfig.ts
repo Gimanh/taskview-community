@@ -1,25 +1,13 @@
 import os from 'node:os';
-import {
-    RATE_LIMIT_DEFAULT_WORKERS,
-    RATE_LIMIT_ENV_LIMITS,
-    RATE_LIMIT_MODES,
-    RATE_LIMIT_REDIS_PROTOCOLS,
-    RATE_LIMIT_WINDOW_SECONDS,
-} from './rate-limit.config';
-import type { RateLimitConfig, RateLimitEnvReadArgs, RateLimitMode } from './rate-limit.types';
+import { RATE_LIMIT_DEFAULT_WORKERS, RATE_LIMIT_MODES, RATE_LIMIT_REDIS_PROTOCOLS, RATE_LIMIT_SCOPES, RATE_LIMITS } from './rate-limit.config';
+import type { RateLimitConfig, RateLimitEnvReadArgs, RateLimitMode, RateLimitScope } from './rate-limit.types';
 
 export class RateLimitConfigReader {
     static fromEnv(env: NodeJS.ProcessEnv = process.env): RateLimitConfig {
         return {
             mode: RateLimitConfigReader.readMode(env),
-            limits: {
-                ip: RateLimitConfigReader.readLimit({ env, limit: RATE_LIMIT_ENV_LIMITS.ip }),
-                anonymous: RateLimitConfigReader.readLimit({ env, limit: RATE_LIMIT_ENV_LIMITS.anonymous }),
-                user: RateLimitConfigReader.readLimit({ env, limit: RATE_LIMIT_ENV_LIMITS.user }),
-                token: RateLimitConfigReader.readLimit({ env, limit: RATE_LIMIT_ENV_LIMITS.token }),
-                feed: RateLimitConfigReader.readLimit({ env, limit: RATE_LIMIT_ENV_LIMITS.feed }),
-            },
-            windowSeconds: RATE_LIMIT_WINDOW_SECONDS,
+            limits: RateLimitConfigReader.perScope((scope) => RateLimitConfigReader.readLimit({ env, limit: RATE_LIMITS[scope] })),
+            windows: RateLimitConfigReader.perScope((scope) => RATE_LIMITS[scope].windowSeconds),
             keyPrefix: env.RATE_LIMIT_KEY_PREFIX?.trim() || 'tv:rl',
             workers: RateLimitConfigReader.readWorkers(env),
             redisUrl: RateLimitConfigReader.readRedisUrl(env),
@@ -38,11 +26,15 @@ export class RateLimitConfigReader {
                     'Set REDIS_URL to share the limits between the workers.'
             );
         }
-        console.log(
-            `[rate-limit] ${config.mode}: per minute ${config.limits.user} per user, ${config.limits.token} per API token, ` +
-                `${config.limits.feed} per calendar subscription link, ${config.limits.anonymous} per IP without a session, ` +
-                `${config.limits.ip} per IP in total`
-        );
+        const limits = RATE_LIMIT_SCOPES.map((scope) => {
+            const window = config.windows[scope] === 3600 ? 'hour' : config.windows[scope] === 60 ? 'minute' : `${config.windows[scope]} s`;
+            return `${config.limits[scope]} per ${window} ${RATE_LIMITS[scope].counts}`;
+        });
+        console.log(`[rate-limit] ${config.mode}: ${limits.join(', ')}`);
+    }
+
+    private static perScope(value: (scope: RateLimitScope) => number): Record<RateLimitScope, number> {
+        return Object.fromEntries(RATE_LIMIT_SCOPES.map((scope) => [scope, value(scope)])) as Record<RateLimitScope, number>;
     }
 
     private static readMode(env: NodeJS.ProcessEnv): RateLimitMode {
@@ -65,11 +57,11 @@ export class RateLimitConfigReader {
 
     private static readLimit(args: RateLimitEnvReadArgs): number {
         const { env, limit } = args;
-        const raw = env[limit.name];
+        const raw = env[limit.env];
         if (raw === undefined || raw.trim() === '') return limit.fallback;
         const value = Number(raw.trim());
         if (!Number.isInteger(value) || value < 1) {
-            throw new Error(`${limit.name} has unrecognized value "${raw}". Allowed: a positive integer`);
+            throw new Error(`${limit.env} has unrecognized value "${raw}". Allowed: a positive integer`);
         }
         return value;
     }
