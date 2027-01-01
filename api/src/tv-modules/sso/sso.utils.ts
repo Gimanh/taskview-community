@@ -114,7 +114,10 @@ export async function checkSsoDomainHttpFile(args: CheckSsoDomainProofArgs): Pro
         allowPrivate: isPrivateSsoUrlsAllowed(),
         init: { redirect: 'error', signal: AbortSignal.timeout(5000) },
       })
-      if (!response.ok) continue
+      if (!response.ok) {
+        await response.body?.cancel()
+        continue
+      }
       if (tokenMatchesProof(await response.text(), args.token)) return true
     } catch {
       continue

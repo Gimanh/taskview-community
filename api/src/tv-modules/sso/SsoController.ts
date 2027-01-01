@@ -377,6 +377,7 @@ export class SsoController {
         init: { redirect: 'error', signal: AbortSignal.timeout(10000) },
       })
       if (!response.ok) {
+        await response.body?.cancel()
         return res.status(400).tvJson({ message: `Failed to fetch metadata: ${response.status}` })
       }
 

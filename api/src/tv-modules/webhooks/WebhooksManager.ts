@@ -99,6 +99,8 @@ export class WebhooksManager {
                     signal: AbortSignal.timeout(10000),
                 },
             });
+            // Only the status matters: a receiver that keeps the body open would otherwise hold the connection
+            await response.body?.cancel();
 
             return { success: response.ok, responseCode: response.status };
         } catch (err) {
